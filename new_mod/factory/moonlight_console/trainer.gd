@@ -1,7 +1,7 @@
 extends Node
 # 风灵月影式修改器（移植自巧琳的 gfactory_online04，适配 0.03-fix4 单机）：
 # 31 项 · 保持型/单次型 · 热键提示位 · 互斥组自动处理。只改运行时数值，关掉可复原。
-# 附加：淫纹状态、99999魔法币、无限火力（均只作用于本机真实身体/存档）。
+# 附加：淫纹状态、抽奖币（每次 +100 / 清空）、无限火力（均只作用于本机真实身体/存档）。
 
 const K9Plus := preload("res://mods/k9/plus.gd")
 const ROWS := [
@@ -70,18 +70,13 @@ var box_hot: CheckBox = null
 const MARK_SECONDS := 600.0
 const MARK_MULTIPLIER := 1.5
 const DEFAULT_COINS_CFG := "user://g2_escape_progress.cfg"
-const COINS_TARGET := 99999
+const COINS_STEP := 100
 const OVERDRIVE_SECONDS := 60.0
 var on_mark := false
 var mark_orig := 0.0
 var mark_recorded := false
-var on_coins := false
-var coins_orig_live := -1
-var coins_orig_file := -1
-var coins_recorded := false
 var coins_writes := 0
 var box_mark: CheckButton = null
-var box_coins: CheckButton = null
 var box_overdrive: CheckButton = null
 var lab_mark: Label = null
 var lab_coins: Label = null
@@ -111,9 +106,6 @@ func attach(page: VBoxContainer) -> void:
 	box_mark = CheckButton.new()
 	box_mark.visible = false
 	page.add_child(box_mark)
-	box_coins = CheckButton.new()
-	box_coins.visible = false
-	page.add_child(box_coins)
 	box_overdrive = CheckButton.new()
 	box_overdrive.visible = false
 	page.add_child(box_overdrive)
@@ -194,7 +186,7 @@ func attach(page: VBoxContainer) -> void:
 	lab_mark = Label.new()
 	_build_extra_card("mark", "淫纹状态", func(): _set_mark(not on_mark), lab_mark)
 	lab_coins = Label.new()
-	_build_extra_card("coins", "99999 魔法币", func(): _set_coins(not on_coins), lab_coins)
+	_build_coin_card("coins", "抽奖币", lab_coins)
 	lab_overdrive = Label.new()
 	_build_extra_card("overdrive", "无限火力", func(): _set_overdrive(not on_overdrive), lab_overdrive)
 
@@ -311,6 +303,56 @@ func _build_extra_card(key: String, title: String, cb: Callable, desc: Label) ->
 	box.add_child(desc)
 	EXTRA_UI[key] = {"card": card, "dot": dot, "action": action, "on": null}
 
+func _build_coin_card(key: String, title: String, desc: Label) -> void:
+	# 抽奖币（魔法币）：单次动作卡 —— 每次 +100 / 清空为 0（不再是“开启锁定 99999”的开关）。
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", api.make_box(Color("#191a32"), Color("#3d3761"), 11, 13, 8))
+	_extras_grid.add_child(card)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 3)
+	card.add_child(box)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 6)
+	box.add_child(top)
+	var dot := Label.new()
+	dot.text = "○"
+	dot.custom_minimum_size.x = 18
+	dot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dot.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	dot.add_theme_font_size_override("font_size", 18)
+	dot.add_theme_color_override("font_color", Color("#ffd88a"))
+	top.add_child(dot)
+	var title_label := Label.new()
+	title_label.text = title
+	title_label.add_theme_font_size_override("font_size", 17)
+	title_label.add_theme_color_override("font_color", Color("#f2edff"))
+	title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(title_label)
+	var add_btn := Button.new()
+	add_btn.text = "+%d" % COINS_STEP
+	add_btn.custom_minimum_size = Vector2(66, 34)
+	add_btn.add_theme_font_size_override("font_size", 14)
+	add_btn.tooltip_text = "每次点击 +%d 抽奖币（魔法币），档案页与存档同步" % COINS_STEP
+	api.style_button(add_btn, "soft")
+	add_btn.pressed.connect(func(): _coins_change(COINS_STEP, false))
+	top.add_child(add_btn)
+	var clear_btn := Button.new()
+	clear_btn.text = "清空"
+	clear_btn.custom_minimum_size = Vector2(58, 34)
+	clear_btn.add_theme_font_size_override("font_size", 14)
+	clear_btn.tooltip_text = "把抽奖币（魔法币）清空为 0，档案页与存档同步"
+	api.style_button(clear_btn, "soft")
+	clear_btn.pressed.connect(func(): _coins_change(0, true))
+	top.add_child(clear_btn)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.add_theme_font_size_override("font_size", 13)
+	desc.add_theme_color_override("font_color", Color("#b6afd2"))
+	desc.custom_minimum_size.y = 36
+	box.add_child(desc)
+	EXTRA_UI[key] = {"card": card, "dot": dot, "action": add_btn, "clear": clear_btn, "on": null}
+
 func _add_row_card(i: int) -> void:
 	var idx: int = i
 	var hold: bool = bool(ROWS[i].get("hold", true))
@@ -389,7 +431,6 @@ func _sync_trainer_ui() -> void:
 
 func _sync_extra_ui() -> void:
 	_sync_one_extra("mark", on_mark)
-	_sync_one_extra("coins", on_coins)
 	_sync_one_extra("overdrive", on_overdrive)
 
 func _sync_one_extra(key: String, on: bool) -> void:
@@ -410,7 +451,7 @@ func _sync_one_extra(key: String, on: bool) -> void:
 	btn.text = "关闭" if on else "开启"
 	api.style_button(btn, "pink_outline" if on else "soft")
 
-# ---------------- 本地附加：淫纹 / 99999魔法币 ----------------
+# ---------------- 本地附加：淫纹 / 抽奖币（+100 / 清空） ----------------
 
 func _pleasure():
 	var p = _pl()
@@ -551,52 +592,28 @@ func _write_cfg_coins(value: int) -> bool:
 		return false
 	return _read_cfg_coins() == value
 
-func _drive_coins() -> String:
+func _coins_change(step: int, clear: bool) -> void:
+	# 单次动作：+step（每次点击 100）或清空为 0。档案页（运行中）与存档文件各自按当前值计算后写入。
 	var did := []
-	for pr in _live_profiles():
-		var ar = pr.get("archive")
-		if ar is Dictionary and (ar as Dictionary).has("coins"):
-			var old := int((ar as Dictionary)["coins"])
-			if coins_orig_live < 0:
-				coins_orig_live = old
-			if old != COINS_TARGET:
-				(ar as Dictionary)["coins"] = COINS_TARGET
-				pr.set("archive", ar)
-				did.append("live %d→%d" % [old, COINS_TARGET])
-	var cur := _read_cfg_coins()
-	if cur >= 0:
-		if coins_orig_file < 0:
-			coins_orig_file = cur
-		if cur != COINS_TARGET and _write_cfg_coins(COINS_TARGET):
+	var cur_live := _live_get_coins()
+	if cur_live >= 0:
+		var new_l: int = 0 if clear else cur_live + step
+		if new_l != cur_live:
+			_live_set_coins(new_l)
+			did.append("档案页 %d→%d" % [cur_live, new_l])
+	var cur_file := _read_cfg_coins()
+	if cur_file >= 0:
+		var new_f: int = 0 if clear else cur_file + step
+		if new_f != cur_file and _write_cfg_coins(new_f):
 			coins_writes += 1
-			did.append("文件 %d→%d" % [cur, COINS_TARGET])
-	return "；".join(did)
-
-func _set_coins(pressed: bool) -> void:
-	if on_coins == pressed:
-		return
-	on_coins = pressed
-	if pressed:
-		coins_orig_live = _live_get_coins()
-		coins_orig_file = _read_cfg_coins()
-		coins_recorded = true
-		var detail := _drive_coins()
-		if detail != "":
-			msg = "99999魔法币：已开启，设为 %d（%s）" % [COINS_TARGET, detail]
-		elif coins_orig_live < 0 and coins_orig_file < 0:
-			msg = "99999魔法币：已开启，等待存档/档案页后生效"
-		else:
-			msg = "99999魔法币：已开启（已经是 %d）" % COINS_TARGET
+			did.append("存档 %d→%d" % [cur_file, new_f])
+	var head := ("清空抽奖币" if clear else "抽奖币 +%d" % step)
+	if cur_live < 0 and cur_file < 0:
+		msg = head + "：没有找到可修改的存档（进入档案页 / 开局后再试）"
+	elif did.is_empty():
+		msg = head + ("：已经是 0" if clear else "：未写入（存档可能不可写）")
 	else:
-		if coins_recorded:
-			if coins_orig_live >= 0:
-				_live_set_coins(coins_orig_live)
-			if coins_orig_file >= 0:
-				_write_cfg_coins(coins_orig_file)
-		coins_recorded = false
-		coins_orig_live = -1
-		coins_orig_file = -1
-		msg = "99999魔法币：已关闭（已还原原值）"
+		msg = head + "：" + "；".join(did)
 	util.log("[修改器] " + msg)
 	_refresh()
 
@@ -682,11 +699,6 @@ func _tick_extra() -> void:
 				mark_recorded = true
 			if _mark_float() < MARK_SECONDS - 0.05:
 				_apply_mark_now(ple)
-	if on_coins:
-		var detail := _drive_coins()
-		if detail != "":
-			msg = "99999魔法币：补到 %d（%s）" % [COINS_TARGET, detail]
-
 # ---------------- 定位 ----------------
 
 func _spath(node) -> String:
@@ -807,8 +819,6 @@ func _all(v: bool) -> void:
 	if not v:
 		if on_mark:
 			_set_mark(false)
-		if on_coins:
-			_set_coins(false)
 	msg = "全部" + ("打开" if v else "关闭")
 	_refresh()
 
@@ -1224,11 +1234,9 @@ func _refresh() -> void:
 	if lab_coins != null and is_instance_valid(lab_coins):
 		var live_c := _live_get_coins()
 		var file_c := _read_cfg_coins()
-		lab_coins.text = "魔法币：档案页=%s ｜ 存档=%s ｜ 开关 %s · 写文件 %d 次" % [
+		lab_coins.text = "档案页=%s ｜ 存档=%s ｜ 每次 +%d · 写文件 %d 次" % [
 			("—" if live_c < 0 else str(live_c)), ("—" if file_c < 0 else str(file_c)),
-			("开" if on_coins else "关"), coins_writes]
-	if box_coins != null and is_instance_valid(box_coins):
-		box_coins.set_pressed_no_signal(on_coins)
+			COINS_STEP, coins_writes]
 	if lab_overdrive != null and is_instance_valid(lab_overdrive):
 		var p0 = _pl()
 		var am = p0.get("_active_motors") if p0 != null else null
