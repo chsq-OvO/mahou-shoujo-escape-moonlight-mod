@@ -1,0 +1,40 @@
+# Official binaries / upstream source / build inputs: never commit these.
+official_pc/
+official_downloads/
+official_src_0.04/
+upstream_0.04_src/
+upstream_0.04_src.tar.gz
+github_raw/
+merge_dryrun/
+*.exe
+*.apk
+*.zip
+*.7z
+
+# Build outputs & caches
+compiled/
+compiled_selftest/
+compiled_android/
+android_work/
+apk_out/
+outputs/
+selftest/compiled/
+selftest/cosmetic_restraints_selftest.gd
+*.gdc
+*.remap
+*.log
+
+# Test data / real saves must never be committed
+selftest_appdata/
+smoke_appdata/
+gui_appdata*/
+*_appdata/
+Saves/
+*.sav
+
+# Secrets
+*.jks
+*.keystore
+*.p12
+*.pfx
+keystore/

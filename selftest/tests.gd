@@ -1,0 +1,763 @@
+
+# ============================================================================
+# Native selftest for the Moonlight-style console (test-only copy).
+# Driven by MOONLIGHT_SELFTEST=1 once the running factory stage exists.
+# ============================================================================
+
+var _selftest_started := false
+var _st_pass := 0
+var _st_fail := 0
+
+func _process(_dt: float) -> void:
+	if not OS.has_environment("MOONLIGHT_SELFTEST") or _selftest_started:
+		return
+	if util == null or actor == null or rows.is_empty():
+		return
+	var st = util.stage()
+	if st != null and st.get("containers") != null:
+		_selftest_started = true
+		_run_selftest.call_deferred()
+
+func _st(msg: String) -> void:
+	print("[MSTEST] ", msg)
+
+func _check(cond: bool, name: String) -> void:
+	if cond:
+		_st_pass += 1
+		_st("PASS " + name)
+	else:
+		_st_fail += 1
+		_st("FAIL " + name)
+
+func _sig(b) -> String:
+	if b == null or not is_instance_valid(b):
+		return "<null>"
+	var w = b.get("_worn")
+	if not (w is Dictionary):
+		return "<no worn>"
+	var keys := []
+	for k in (w as Dictionary).keys():
+		keys.append(str(k))
+	keys.sort()
+	var s := ""
+	for k in keys:
+		var it = (w as Dictionary).get(StringName(k))
+		if it == null:
+			continue
+		s += "%s=%d:a%s:n%s:d%s:l%s;" % [k, int(it.get("kind", -1)), str(it.get("advanced", false)), str(it.get("navy", false)), str(it.get("dildo_gag", false)), str(it.get("level", 0))]
+	var up = b.get("upper_rope")
+	var us := "none"
+	if up != null:
+		us = "%s/%s/g%s" % [str(up.get("front")), str(up.get("back")), str(up.get("grade"))]
+	return "upper=" + us + "|" + s
+
+func _pick(key: String, idx: int) -> void:
+	if not rows.has(key):
+		_st("missing catalog row: " + key)
+		return
+	var r: Dictionary = rows[key]
+	var picker: OptionButton = r["picker"]
+	if picker.item_count > 0:
+		picker.select(clampi(idx, 0, picker.item_count - 1))
+
+func _pick_wear(key: String, idx: int) -> void:
+	_pick(key, idx)
+	_on_wear(key)
+
+func _test_garter_clear() -> void:
+	var b = actor.body
+	var bag = actor.inventory
+	_pick_wear("thigh_root", rows["thigh_root"]["picker"].item_count - 1)
+	var garter = b.binding_at(&"thigh_root")
+	var stored = bag.garter
+	var loot = load("res://factory_loot.gd")
+	var left = loot.restraint_key()
+	var right = loot.master_key()
+	bag.thighs[0] = left
+	bag.thighs[1] = right
+	_pick_wear("eyes", 0)
+	_check(b.wears_garter() and stored != null and b.is_worn(&"eyes"), "garter and another restraint fitted together")
+	_on_clear_all()
+	_check(b._worn.size() == 1 and b.binding_at(&"thigh_root") == garter and bag.garter == stored and bag.thighs == [left, right], "workshop clear keeps original garter and both stored items")
+	_pick_wear("upper", 4)
+	var removed: int = util.all_off_real()
+	_check(removed > 0 and b.upper_rope == null and b._worn.size() == 1 and b.binding_at(&"thigh_root") == garter and bag.thighs == [left, right], "all_off_real clears the assembly but keeps loaded garter")
+	for row in [10, 11]:
+		_pick_wear("eyes", 0)
+		trainer._set_row(row, true)
+		trainer._set_row(row, false)
+		_check(b._worn.size() == 1 and b.wears_garter() and bag.garter == stored and bag.thighs == [left, right], "trainer row %d keeps both garter slots" % row)
+	bag.thighs.fill(null)
+	_on_remove("thigh_root")
+	_check(not b.wears_garter() and bag.garter == null, "explicit garter removal still works")
+
+func _test_k9_shield() -> void:
+	# Exercise distribution on detached bodies, without activating a real K9 run.
+	const TermsScript = preload("res://factory/terms.gd")
+	const Distribution = preload("res://mods/k9/distribution.gd")
+	var rules = load("res://factory/alert_rules.gd").new()
+	rules.value = 70
+	var previous := TermsScript.active
+	TermsScript.active = {"k9_mode": 3}
+	rules.order = TermsScript.active
+	var test_body = actor.body.get_script().new()
+	var shield = actor.body.get_script().new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 719
+	var initial := rng.state
+	shield.wear_garter()
+	test_body.cosmetic_block_source = shield
+	var paw := Binding.new(Binding.Kind.K9_HIND)
+	_check(not test_body._commit_binding(&"thigh_root", paw) and test_body._worn.is_empty(), "shield rejects a direct K9 hind paw commit")
+	Distribution.opening(rules, test_body, rng)
+	_check(test_body._worn.is_empty() and rng.state == initial, "blocked opening gives no partial K9 kit")
+	var cuff := Binding.new(Binding.Kind.HANDCUFFS)
+	test_body._commit_binding(&"wrist", cuff)
+	var result := Distribution.fit(test_body, rules, rng)
+	_check(result == &"" and test_body._worn.size() == 1 and test_body.binding_at(&"wrist") == cuff and rng.state == initial, "blocked hind paw protects the whole patrol fitting including earlier wrist cleanup")
+	var suit := Binding.new(Binding.Kind.LATEX_SUIT)
+	test_body._commit_binding(Binding.SUIT_FRONT, suit)
+	var queue := Distribution.custody_slots(test_body, rules, rng, true)
+	_check(queue.is_empty() and test_body.binding_at(Binding.SUIT_FRONT) == suit and test_body.binding_at(&"wrist") == cuff and rng.state == initial, "blocked iron custody keeps suit and original gear before queue creation")
+	test_body._remove_binding(Binding.SUIT_FRONT)
+	shield._remove_binding(&"thigh_root")
+	shield.equip_egg(&"vagina_inner", 2)
+	shield.equip_egg(&"anus_inner", 2)
+	shield._remove_binding(Binding.EGG_SLOTS[0])
+	_check(Distribution.fit(test_body, rules, rng) == &"" and test_body.binding_at(&"wrist") == cuff and rng.state == initial, "shield on second accessory blocks the first paw and tail too")
+	shield._remove_binding(Binding.EGG_SLOTS[1])
+	shield._commit_binding(&"neck", Binding.new(Binding.Kind.COLLAR))
+	_check(Distribution.fit(test_body, rules, rng) != &"" and Distribution.A.front(test_body) and Distribution.A.hind(test_body), "unrelated shield slot permits the normal K9 fitting")
+	TermsScript.active = previous
+	test_body.free()
+	shield.free()
+
+	_set_mode(MODE_PURE)
+	var tail := Binding.new(Binding.Kind.K9_TAIL, 2)
+	tail.egg_site = &"anus_inner"
+	tail.motor.configure(1)
+	var slot: StringName = Binding.EGG_SLOTS[0]
+	var fitted: bool = cosmetic._commit_binding(slot, tail)
+	_pick_wear("eggs", 0)
+	var info := _row_worn_info("eggs")
+	_check(fitted and info.count == 1 and info.get("capacity") == 2, "K9 tail occupies a slot without counting as a regular egg")
+	_on_remove("eggs")
+	_check(cosmetic.binding_at(slot) == tail and cosmetic.egg_slots().size() == 1 and _row_worn_info("eggs").count == 0, "egg clear preserves the K9 tail")
+	_on_clear_all()
+	_check(cosmetic.binding_at(slot) == null and cosmetic._worn.is_empty(), "workshop layer clear releases a leftover K9 tail")
+	_set_mode(MODE_REAL)
+
+func _k9_option(key: String, field: String, value) -> int:
+	var opts: Array = rows[key]["spec"]["options"]
+	for i in opts.size():
+		if opts[i].has(field) and opts[i][field] == value:
+			return i
+	return -1
+
+func _test_k9_workshop() -> void:
+	const TailScript = preload("res://mods/k9/catalog.gd")
+	var b = actor.body
+	var bag = actor.inventory
+	var previous_k9: bool = Options.k9_enabled
+	# --- gate: community mod off -> rows hidden, wear refused -----------------
+	Options.k9_enabled = false
+	_apply_filter()
+	_clear_body(b)
+	_clear_body(cosmetic)
+	_set_mode(MODE_REAL)
+	_check(_is_k9_row("k9_front") and not rows["k9_front"]["line"].visible and not rows["k9_hind"]["line"].visible and not rows["k9_tail"]["line"].visible and _search_label.text == "32 / 32", "K9 rows stay hidden while the community mod is off")
+	_search_edit.text = "K9"
+	_on_search_changed("K9")
+	_check(_search_label.text == "0 / 32", "searching K9 finds nothing while the community mod is off")
+	_search_edit.text = ""
+	_on_search_changed("")
+	_pick_wear("k9_front", 1)
+	_check(b._worn.is_empty() and b.binding_at(&"armbinder") == null, "wearing K9 is refused while the community mod is off")
+	# --- gate on: the three rows appear and join their categories -------------
+	Options.k9_enabled = true
+	_apply_filter()
+	_check(rows["k9_front"]["line"].visible and rows["k9_hind"]["line"].visible and rows["k9_tail"]["line"].visible and _search_label.text == "35 / 35" and _cat_buttons["all"].text == "全部(35)", "turning the K9 community mod on reveals its three rows and counts 35")
+	var k9_cat_ok := true
+	for pair in [["arms", 10], ["legs", 12], ["special", 5], ["all", 35]]:
+		_select_category(String(pair[0]))
+		if _search_label.text != "%d / 35" % int(pair[1]):
+			k9_cat_ok = false
+	_check(k9_cat_ok, "K9 rows join arms/legs/special categories as 10 + 12 + 5 = 35")
+	_select_category("all")
+	_search_edit.text = "K9"
+	_on_search_changed("K9")
+	_check(_search_label.text == "3 / 35", "searching K9 finds its three rows only while the mod is on")
+	_search_edit.text = ""
+	_on_search_changed("")
+
+	# --- front paw: wear / replace / display / remove --------------------------
+	var plus_i := _k9_option("k9_front", "k9_spec", TailScript.PLUS)
+	var light_i := _k9_option("k9_front", "k9_spec", TailScript.LIGHT)
+	_check(plus_i >= 0 and light_i >= 0 and rows["k9_front"]["picker"].item_count == 3, "K9 front row exposes light/standard/Plus variants")
+	_pick_wear("k9_front", plus_i)
+	var front = b.binding_at(&"armbinder")
+	_check(front != null and int(front.kind) == int(Binding.Kind.K9_FRONT) and front.k9_spec == TailScript.PLUS and front.display_name.ends_with("Plus"), "K9 front Plus fits the real armbinder slot with its Plus name")
+	_check(_worn_option_index("k9_front", rows["k9_front"]["spec"], b) == plus_i and int(_row_worn_info("k9_front").get("index", -1)) == plus_i and rows["k9_front"]["action"].text == "取下", "worn K9 front maps back to its exact spec option")
+	_check(not rows["armbinder"]["dot"].text.contains("●") and int(_row_worn_info("armbinder").get("index", -1)) == -1, "the ordinary armbinder row does not claim the K9 paw")
+	# swap spec through the card action (selected != worn)
+	_pick("k9_front", light_i)
+	_on_card_action("k9_front")
+	front = b.binding_at(&"armbinder")
+	_check(front != null and int(front.kind) == int(Binding.Kind.K9_FRONT) and front.k9_spec == TailScript.LIGHT and front.display_name.find("轻型") >= 0, "K9 front swaps Plus -> light in place")
+	# card action removes it when selected == worn
+	_pick("k9_front", light_i)
+	_on_card_action("k9_front")
+	_check(b.binding_at(&"armbinder") == null and rows["k9_front"]["action"].text == "戴上", "card action removes the worn K9 paw")
+	# normal armbinder replaces a K9 paw
+	_pick("k9_front", plus_i)
+	_on_wear("k9_front")
+	_pick_wear("armbinder", 0)
+	var plain = b.binding_at(&"armbinder")
+	_check(plain != null and int(plain.kind) == int(Binding.Kind.ARMBINDER) and not Binding.K9_IDS.has(plain.kind), "ordinary armbinder replaces a worn K9 front paw")
+	# precheck: hand gear conflicts; the existing 单手套 must survive a failed K9 swap
+	_clear_body(b)
+	_pick_wear("wrist", 0)
+	_pick_wear("armbinder", 0)
+	var kept = b.binding_at(&"armbinder")
+	_check(b.binding_at(&"wrist") != null and kept != null and int(kept.kind) == int(Binding.Kind.ARMBINDER), "wrist cuffs and an ordinary armbinder coexist for the K9 conflict test")
+	var failed_swap := _wear_option(rows["k9_front"]["spec"], rows["k9_front"]["spec"]["options"][plus_i], b)
+	_check(not failed_swap and b.binding_at(&"armbinder") == kept and int(kept.kind) == int(Binding.Kind.ARMBINDER), "a blocked K9 front swap keeps the previously worn 单手套")
+	var front_reason := _wear_failure_reason(rows["k9_front"]["spec"], rows["k9_front"]["spec"]["options"][plus_i], b)
+	_check(front_reason.find("手臂") >= 0 or front_reason.find("手部") >= 0, "K9 front failure explains the arm/hand conflict")
+	_check(b.binding_at(&"armbinder") == kept and not Binding.K9_IDS.has(kept.kind), "failed K9 front precheck left the armbinder slot untouched")
+	_clear_body(b)
+
+	# --- hind paw -------------------------------------------------------------
+	var hind_i := _k9_option("k9_hind", "k9_spec", TailScript.STANDARD)
+	var hind_plus_i := _k9_option("k9_hind", "k9_spec", TailScript.PLUS)
+	_pick_wear("k9_hind", hind_i)
+	var hind = b.binding_at(&"thigh_root")
+	_check(hind != null and int(hind.kind) == int(Binding.Kind.K9_HIND) and hind.k9_spec == TailScript.STANDARD and hind.display_name == "K9 后爪套", "K9 hind standard fits the real thigh-root slot")
+	_pick("k9_hind", hind_i)
+	_check(_worn_option_index("k9_hind", rows["k9_hind"]["spec"], b) == hind_i and rows["k9_hind"]["action"].text == "取下", "worn K9 hind maps back to its spec option")
+	_on_remove("k9_hind")
+	_check(b.binding_at(&"thigh_root") == null, "K9 hind row removes the paw")
+	_pick_wear("mid_thigh", 0)
+	_check(b.is_worn(&"mid_thigh"), "mid-thigh belt fitted for K9 hind conflict test")
+	var belt_kept = b.binding_at(&"mid_thigh")
+	_pick_wear("k9_hind", hind_plus_i)
+	_check(b.binding_at(&"thigh_root") == null and b.binding_at(&"mid_thigh") == belt_kept, "K9 hind is refused while another leg restraint is worn")
+	_on_remove("mid_thigh")
+	_pick_wear("k9_hind", hind_i)
+	_check(b.binding_at(&"thigh_root") != null and int(b.binding_at(&"thigh_root").kind) == int(Binding.Kind.K9_HIND), "K9 hind fits after the leg conflict is removed")
+	_pick_wear("thigh_root", rows["thigh_root"]["picker"].item_count - 1)
+	_check(b.wears_garter() and int(b.binding_at(&"thigh_root").kind) == int(Binding.Kind.GARTER), "ordinary garter replaces a worn K9 hind")
+
+	# --- tail row -------------------------------------------------------------
+	_clear_body(b)
+	var tail_i4 := _k9_option("k9_tail", "level", 4)
+	var tail_i2 := _k9_option("k9_tail", "level", 2)
+	_check(tail_i4 >= 0 and tail_i2 >= 0 and rows["k9_tail"]["picker"].item_count == 3, "K9 tail row exposes three motor levels")
+	_pick_wear("k9_tail", tail_i4)
+	var tail = null
+	var tail_slot: StringName = &""
+	for slot in Binding.EGG_SLOTS:
+		var it = b.binding_at(slot)
+		if it != null and int(it.kind) == int(Binding.Kind.K9_TAIL):
+			tail = it
+			tail_slot = slot
+	_check(tail != null and int(tail.level) == 4 and tail.egg_site == &"anus_inner" and int(_row_worn_info("eggs").get("capacity", 0)) == 2 and int(_row_worn_info("k9_tail").get("index", -1)) == tail_i4, "K9 tail level 4 fills an egg slot with anus_inner and leaves two egg places")
+	_pick_wear("eggs", 0)
+	var eggs_info := _row_worn_info("eggs")
+	_check(int(eggs_info.get("count", 0)) == 1 and int(eggs_info.get("capacity", 0)) == 2 and bool(_row_worn_info("k9_tail").get("active", false)), "normal eggs share the remaining places with the K9 tail")
+	_on_remove("eggs")
+	_check(b.egg_slots(&"").size() == 1 and b.binding_at(tail_slot) == tail and int(_row_worn_info("eggs").get("count", 0)) == 0, "egg clear keeps the K9 tail")
+	_pick("k9_tail", tail_i2)
+	_on_card_action("k9_tail")
+	_check(b.egg_slots(&"").size() == 1 and int(b.binding_at(tail_slot).level) == 2, "K9 tail card action swaps the worn level in place")
+	_pick("k9_tail", tail_i2)
+	_on_card_action("k9_tail")
+	_check(b.egg_slots(&"").is_empty(), "card action removes the K9 tail")
+	# tail refused when all three egg slots are filled by eggs
+	for i in 3:
+		_pick_wear("eggs", i % 2)
+	_check(b.egg_slots(&"").size() == 3, "three eggs fill all egg slots")
+	var egg_before := _sig(b)
+	var tail_refused: bool = not _wear_option(rows["k9_tail"]["spec"], rows["k9_tail"]["spec"]["options"][tail_i4], b)
+	_check(tail_refused and _sig(b) == egg_before and b.egg_slots(&"").size() == 3, "K9 tail is refused while three eggs occupy every slot")
+	_check(_wear_failure_reason(rows["k9_tail"]["spec"], rows["k9_tail"]["spec"]["options"][tail_i4], b).find("跳蛋槽已满") >= 0, "K9 tail failure explains the full egg slots")
+	_clear_body(b)
+
+	# --- presets round trip: K9 front + hind + tail + egg + eye ----------------
+	_pick_wear("k9_front", plus_i)
+	_pick_wear("k9_hind", hind_plus_i)
+	_pick_wear("k9_tail", tail_i4)
+	_pick_wear("eggs", 1)
+	_pick_wear("eyes", 0)
+	_save_preset(3)
+	_clear_body(b)
+	_load_preset(3)
+	var front2 = b.binding_at(&"armbinder")
+	var hind2 = b.binding_at(&"thigh_root")
+	var tail2 = null
+	var egg2 := 0
+	for slot in Binding.EGG_SLOTS:
+		var it2 = b.binding_at(slot)
+		if it2 == null:
+			continue
+		if int(it2.kind) == int(Binding.Kind.K9_TAIL):
+			tail2 = it2
+		elif int(it2.kind) == int(Binding.Kind.VIBRATION_EGG):
+			egg2 += 1
+	_check(front2 != null and int(front2.kind) == int(Binding.Kind.K9_FRONT) and front2.k9_spec == TailScript.PLUS, "preset round-trips the K9 front Plus spec")
+	_check(hind2 != null and int(hind2.kind) == int(Binding.Kind.K9_HIND) and hind2.k9_spec == TailScript.PLUS, "preset round-trips the K9 hind Plus spec")
+	_check(tail2 != null and int(tail2.level) == 4 and egg2 == 1 and b.is_worn(&"eyes"), "preset round-trips the K9 tail level, remaining egg and other gear")
+	# legacy K9-less snapshot still restores its own gear and leaves no K9 behind
+	var legacy := {"worn": {"armbinder": 0}}
+	var legacy_ok := _restore_snapshot(b, legacy, true)
+	var still_k9 := false
+	for it3 in b._worn.values():
+		if it3 != null and Binding.K9_IDS.has(it3.kind):
+			still_k9 = true
+	_check(legacy_ok and b.binding_at(&"armbinder") != null and int(b.binding_at(&"armbinder").kind) == int(Binding.Kind.ARMBINDER) and not still_k9 and b.egg_slots(&"").is_empty(), "legacy K9-less snapshot restores its own gear and leaves no K9 behind")
+	_clear_body(b)
+
+	# --- cfg-style state snapshot/restore on the pure appearance layer ---------
+	_set_mode(MODE_PURE)
+	_clear_body(cosmetic)
+	_pick_wear("k9_front", light_i)
+	_pick_wear("k9_tail", tail_i4)
+	var snap := _snapshot_state(cosmetic)
+	_check(snap.get("worn", {}).has("k9_front") and snap.get("worn", {}).has("k9_tail") and int(snap["worn"]["k9_front"]) == light_i, "state snapshot stores K9 rows by option index (cfg/preset format)")
+	_clear_body(cosmetic)
+	var snap_ok := _restore_snapshot(cosmetic, snap, true)
+	_check(snap_ok and cosmetic.binding_at(&"armbinder") != null and int(cosmetic.binding_at(&"armbinder").kind) == int(Binding.Kind.K9_FRONT) and cosmetic.egg_slots(&"").size() == 1, "state snapshot restores K9 on the pure appearance layer")
+	_set_mode(MODE_REAL)
+
+	# --- gate off hides K9 from snapshot and restore ---------------------------
+	Options.k9_enabled = false
+	_apply_filter()
+	_clear_body(b)
+	_pick_wear("k9_front", plus_i)
+	var snap_off := _snapshot_state(b)
+	_check(not snap_off["worn"].has("k9_front") and not snap_off["worn"].has("k9_hind") and not snap_off["worn"].has("k9_tail") and b._worn.is_empty(), "with the mod off, K9 is refused and not saved into presets")
+	var ignored := _restore_snapshot(b, snap, true)
+	var k9_after := false
+	for it4 in b._worn.values():
+		if it4 != null and Binding.K9_IDS.has(it4.kind):
+			k9_after = true
+	_check(not ignored and not k9_after and b._worn.is_empty() and not rows["k9_front"]["line"].visible, "a saved K9 snapshot does not wear K9 while the community mod is off")
+	Options.k9_enabled = true
+	_apply_filter()
+
+	# --- clear actions: 解除当前层 keeps garter but releases K9; 全部脱下 empties all
+	_clear_body(b)
+	_clear_body(cosmetic)
+	_pick_wear("thigh_root", rows["thigh_root"]["picker"].item_count - 1)
+	var garter = b.binding_at(&"thigh_root")
+	var garter_bag = bag.garter
+	var loot2 = load("res://factory_loot.gd")
+	var left2 = loot2.restraint_key()
+	var right2 = loot2.master_key()
+	bag.thighs[0] = left2
+	bag.thighs[1] = right2
+	_pick_wear("k9_front", plus_i)
+	_pick_wear("k9_tail", tail_i4)
+	_pick_wear("eyes", 0)
+	_check(b.wears_garter() and int(b.binding_at(&"armbinder").kind) == int(Binding.Kind.K9_FRONT) and b.egg_slots(&"").size() == 1, "garter + K9 front + K9 tail + eye gear fitted for clear test")
+	_on_clear_all()
+	_check(b._worn.size() == 1 and b.binding_at(&"thigh_root") == garter and b.wears_garter() and bag.garter == garter_bag and bag.thighs == [left2, right2], "解除当前层 keeps the original garter and its two items but releases K9")
+	_pick_wear("k9_hind", hind_i)
+	_pick_wear("k9_tail", tail_i4)
+	_check(int(b.binding_at(&"thigh_root").kind) == int(Binding.Kind.K9_HIND) and b.egg_slots(&"").size() == 1, "K9 hind and tail fitted over the kept garter before 全部脱下")
+	_on_clear_target()
+	_check(b._worn.is_empty(), "全部脱下 clears everything including the garter and K9")
+	bag.thighs.fill(null)
+	_clear_body(b)
+	_clear_body(cosmetic)
+	Options.k9_enabled = previous_k9
+	_apply_filter()
+	_set_mode(MODE_REAL)
+
+func _test_trainer_004() -> void:
+	var encounter = actor.get_node("../PatrolEncounter")
+	var processing: bool = encounter.is_physics_processing()
+	trainer._set_row(6, true)
+	_check(not encounter.is_physics_processing(), "patrol pause stops the field inspection driver")
+	trainer._set_row(6, false)
+	_check(encounter.is_physics_processing() == processing, "patrol pause restores previous encounter processing")
+	_pick_wear("eyes", 0)
+	var mask = actor.body.binding_at(&"eyes")
+	mask.durability *= 0.5
+	var original: float = mask.durability
+	trainer._set_row(19, true)
+	_check(mask.durability > 0.0 and mask.durability <= 1.0, "quick release keeps positive wear")
+	_pick_wear("tape", 0)
+	trainer._apply(19, false)
+	var tape = actor.body.binding_at(Binding.TAPE_HANDS[0])
+	if tape == null: tape = actor.body.binding_at(Binding.TAPE_OUTER)
+	_check(tape != null and tape.durability > 0.0 and tape.slip_durability == 0.0, "new single-track tape retains valid durability")
+	trainer._set_row(30, true)
+	_check(mask.durability == mask.max_durability, "full durability replaces quick release")
+	trainer._set_row(30, false)
+	_check(mask.durability == original and tape != null and tape.durability == tape.max_durability, "durability toggles restore original and newly fitted pieces")
+	_clear_body(actor.body)
+	var points: Vector3i = actor.build.points
+	trainer._set_points(actor, Vector3i(points.x, points.y, 0))
+	var changes := [0]
+	var count_change := func(): changes[0] += 1
+	actor.inventory.changed.connect(count_change)
+	trainer._set_row(3, true)
+	trainer._apply(3, false)
+	trainer._set_row(3, false)
+	actor.inventory.changed.disconnect(count_change)
+	_check(changes[0] == 2, "backpack refreshes only when crossing magic 5 on and off")
+	trainer._set_points(actor, points)
+
+func _run_selftest() -> void:
+	_st_pass = 0
+	_st_fail = 0
+	get_tree().paused = true
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+	# Exercise the real open path so deferred panel fitting runs exactly as it
+	# does when the pause-menu entry is used.
+	if not ui.visible:
+		toggle()
+		for _fit_frame in range(7):
+			await get_tree().process_frame
+	_st("== Moonlight console selftest ==")
+	_st("save=" + ProjectSettings.globalize_path(STATE_PATH) + " mode=%d tab=%s actor=%s" % [mode, _tab, str(actor != null)])
+	_state_loaded = true
+	# Baseline catalog checks assume the external K9 community mod is off; the
+	# K9 workshop test turns it on explicitly and restores the previous value.
+	var k9_setting_before: bool = Options.k9_enabled
+	Options.k9_enabled = false
+	_apply_filter()
+	_check(rows.size() == 35 and rows.has("k9_front") and rows.has("k9_hind") and rows.has("k9_tail"), "catalog keeps our 32 logical rows plus 3 K9 rows")
+	_check(not rows["k9_front"]["line"].visible and not rows["k9_hind"]["line"].visible and not rows["k9_tail"]["line"].visible and _search_label.text == "32 / 32" and _cat_buttons["all"].text == "全部(32)", "K9 rows are hidden, uncounted and absent from search while the K9 community mod is off")
+	_check(mode == MODE_REAL and mode_picker.selected == 0, "fresh config defaults to real workshop mode")
+	_check(is_instance_valid(trainer) and trainer.ROWS.size() == 31 and trainer.ON.size() == 31, "Moonlight trainer loaded 31 rows")
+
+	# ---- catalog: our complete, non-fragmented rows --------------------------
+	_check(not rows.has("shoulder_left") and not rows.has("shoulder_right") and not rows.has("rope_shoulder_left") and not rows.has("rope_shoulder_right") and not rows.has("wrist_rope") and not rows.has("tape_left") and not rows.has("tape_right"), "no fragmented shoulder/rope/wrist/tape rows from the 41-slot table")
+	var up_spec: Dictionary = rows["upper"]["spec"]
+	var up_opts: Array = up_spec["options"]
+	var up_pick: OptionButton = rows["upper"]["picker"]
+	_check(up_opts.size() == 18 and up_pick.item_count == 18, "upper rope is one row with 18 options (6 combos x 3 grades)")
+	var upper_ok := true
+	for i in up_opts.size():
+		var t := up_pick.get_item_text(i)
+		var o: Dictionary = up_opts[i]
+		if not (("%d级" % int(o["grade"])) in t and ("日式" in t or "箱式" in t) and ("缚" in t)):
+			upper_ok = false
+	_check(upper_ok, "upper options show grade/colour/combination in their labels")
+	_check(rows["mouth"]["spec"]["options"].size() == 10, "mouth keeps our 10 options")
+	_check(rows["chest"]["spec"]["options"].size() == 6, "chest keeps material/colour-specific 6 options")
+	_check(rows["armbinder"]["spec"]["options"].size() == 5, "armbinder keeps our 5 options")
+	_check(rows["eggs"]["spec"]["options"].size() == 2, "egg row keeps both placement choices")
+	_check(rows["beads"]["spec"]["options"].size() == 4, "bead row keeps 4 choices (3 sizes + anal hook)")
+	var aligned := true
+	for key in rows:
+		var picker: OptionButton = rows[key]["picker"]
+		if picker.item_count != (rows[key]["spec"]["options"] as Array).size():
+			aligned = false
+	_check(aligned, "every row exposes its full catalog instead of dynamically hiding types")
+	_check(_tab_buttons.has("trainer") and _tab_buttons.has("workshop") and _ui_pages.has("trainer") and _ui_pages.has("workshop"), "trainer and workshop are real separate tabs")
+	# ---- new mobile-friendly Moonlight UI structure --------------------------
+	_check(open_button == null, "old floating HUD console button was removed")
+	var entry_nodes = get_tree().root.find_children("MoonlightWorkshop", "Button", true, false)
+	var marker_nodes = get_tree().root.find_children("MapMarker", "Button", true, false)
+	var entry_ok: bool = entry_nodes.size() == 1 and marker_nodes.size() >= 1
+	if entry_ok:
+		var eb: Button = entry_nodes[0]
+		entry_ok = ("月光工坊" in eb.text) and eb.get_parent() == marker_nodes[0].get_parent() and eb.get_index() == marker_nodes[0].get_index() + 1
+	_check(entry_ok, "Moonlight entry sits directly below the 初版小人 selector in the pause menu")
+	_check(panel != null and panel.size.x <= 1240.5 and panel.size.y <= 780.5 and panel.size.y >= 600.0, "new panel fits the 1440x900 design viewport (max 1240x780)")
+	_check(_mode_buttons.has("real") and _mode_buttons.has("pure") and _cat_buttons.size() == 5, "segmented workshop-layer buttons and five category pills exist")
+	_check(_mode_box.visible == false and _tab == "trainer", "workshop-layer buttons stay hidden on the trainer tab")
+	_select_tab("workshop")
+	_check(_mode_box.visible and _tab == "workshop", "workshop tab reveals the layer controls")
+	var cat_ok := true
+	for pair in [["body", 8], ["arms", 9], ["legs", 11], ["special", 4], ["all", 32]]:
+		_select_category(String(pair[0]))
+		if _search_label.text != "%d / 32" % int(pair[1]):
+			cat_ok = false
+	_check(cat_ok, "five category pills partition our 32 rows as 8 + 9 + 11 + 4")
+	_select_category("special")
+	_check(rows["eggs"]["line"].visible and not rows["mouth"]["line"].visible, "category filter hides non-matching cards")
+	_select_category("all")
+	var m0: int = rows["mouth"]["picker"].selected
+	_cycle_option("mouth", 1)
+	var m1: int = rows["mouth"]["picker"].selected
+	_cycle_option("mouth", -1)
+	_check(m1 == posmod(m0 + 1, 10) and rows["mouth"]["picker"].selected == m0, "card arrows cycle options forward and back")
+	_select_tab("trainer")
+
+	# search filters rows by name and restores
+	_search_edit.text = "上身"
+	_on_search_changed("上身")
+	_check(_search_label.text.find("1 / 32") >= 0, "search finds the single integrated upper-rope row")
+	_search_edit.text = ""
+	_on_search_changed("")
+	_check(_search_label.text.find("32 / 32") >= 0, "clearing search restores all rows")
+
+	# ---- pure appearance: workshop writes only the twin ----------------------
+	_clear_body(actor.body)
+	_clear_body(cosmetic)
+	_set_mode(MODE_PURE)
+	_check(mode == MODE_PURE and mode_picker.selected == 1 and not uses_real_body(), "pure appearance mode can be selected")
+	_check(actor.body.block_new_bindings == false, "old global block switch stays off")
+	_check(actor.body.cosmetic_block_source == cosmetic, "real body now has the appearance twin as its slot shield")
+	_check(actor.view_body() == actor.body, "empty appearance twin falls back to the real body for display")
+	_pick_wear("upper", 16)
+	var cup = cosmetic.upper_rope
+	_check(cup != null and int(cup.get("front")) == int(Upper.Front.JAPANESE) and int(cup.get("back")) == int(Upper.Back.PRAYER) and int(cup.get("grade")) == 3, "pure workshop wears upper option 16 on twin (日式前缚+后手观音缚, grade 3)")
+	_check(actor.body.upper_rope == null and actor.body._worn.is_empty(), "pure workshop left the real body untouched")
+	_check(actor.view_body() == cosmetic, "portrait now displays the appearance twin")
+	_check(cosmetic.restraint_count > 0 and cosmetic.hands_bound, "twin itself reflects the upper rope for rendering")
+	_pick_wear("eyes", 0)
+	_check(cosmetic.is_worn(&"eyes") and not actor.body.is_worn(&"eyes"), "pure eye mask is only on the twin")
+	_check(rows["eyes"]["action"].text == "取下" and rows["eyes"]["dot"].text == "●" and rows["eyes"]["state"].visible, "row card shows worn dot/state and a remove action after wearing")
+	_on_card_action("eyes")
+	_check(not cosmetic.is_worn(&"eyes") and rows["eyes"]["action"].text == "戴上" and rows["eyes"]["dot"].text == "○", "card action removes the worn row item and switches back to wear")
+	_on_card_action("eyes")
+	_check(cosmetic.is_worn(&"eyes") and rows["eyes"]["action"].text == "取下", "card action re-wears the selected option")
+
+	# appearance eye now occupied -> real eye application must be intercepted
+	actor.body.free_kinds = true
+	var c_sig := _sig(cosmetic)
+	actor.body.equip_binding(&"eyes", Binding.Kind.BLINDFOLD)
+	_check(not actor.body.is_worn(&"eyes"), "occupied appearance slot (eyes): real blindfold application is blocked")
+	actor.body.equip_binding(&"mouth", Binding.Kind.BALL_GAG)
+	_check(actor.body.is_worn(&"mouth"), "empty appearance slot (mouth): real ball gag application passes")
+	actor.body.equip_binding(&"neck", Binding.Kind.COLLAR)
+	_check(actor.body.is_worn(&"neck"), "empty appearance slot (neck): real collar application passes")
+	actor.body.equip_upper_rope(1, 2, 3, 1.0)
+	_check(actor.body.upper_rope == null and not actor.body.is_worn(Upper.WRIST_SLOT) and not actor.body.is_worn(&"mid_upper_arm"), "occupied appearance arm slots: real upper rope fitting is blocked as a whole")
+	_check(actor.body.is_worn(&"mouth") and actor.body.is_worn(&"neck"), "earlier allowed real fittings remain after a blocked fitting")
+	_check(_sig(cosmetic) == c_sig, "blocked/allowed real fittings did not alter the appearance twin")
+	# same-slot blocking continues to block even when the slot was cleared again
+	actor.body._erase_equipment(&"eyes", &"removed")
+	actor.body._refresh_equipment()
+	actor.body.equip_binding(&"eyes", Binding.Kind.BLINDFOLD)
+	_check(not actor.body.is_worn(&"eyes"), "re-applying to an appearance-occupied slot remains blocked")
+	# garter / wand share the thigh-root target; both paths must honour it
+	_pick_wear("thigh_root", rows["thigh_root"]["picker"].item_count - 1)
+	_check(cosmetic.wears_garter(), "pure thigh-root last option wears a garter on twin")
+	_check(not actor.body.wear_garter(), "real wear_garter is blocked when appearance occupies thigh_root")
+	_pick_wear("wand", 1)
+	_check(cosmetic.binding_at(Binding.WAND) != null, "pure mode can still fit a wand on the twin")
+	actor.body.equip_wand(-1, 4, false)
+	_check(actor.body.binding_at(Binding.WAND) == null, "real wand application is blocked when appearance occupies its slot")
+	actor.body.free_kinds = false
+
+	# removals / presets / save-load work only on the current layer
+	_on_remove("upper")
+	_check(cosmetic.upper_rope == null and not cosmetic.is_worn(&"mid_upper_arm"), "pure 脱下 removes only the twin's upper rope")
+	_check(actor.body.is_worn(&"mouth") and actor.body.is_worn(&"neck"), "removing appearance upper does not clear real body items")
+	_pick_wear("upper", 4)
+	var saved_sig := _sig(cosmetic)
+	_save_state()
+	var cfg := ConfigFile.new()
+	var cfg_ok := cfg.load(STATE_PATH) == OK
+	_check(cfg_ok and int(cfg.get_value("cosmetic", "version", 0)) == STATE_VERSION and int(cfg.get_value("cosmetic", "mode", -1)) == MODE_PURE, "pure mode saves as cfg v4 with pure mode")
+	_check((cfg.get_value("cosmetic", "worn", {}) as Dictionary).has("upper") and (cfg.get_value("cosmetic", "worn", {}) as Dictionary).has("eyes"), "saved appearance snapshot contains upper + eyes")
+	_save_preset(1)
+	_clear_body(cosmetic)
+	_check(_sig(cosmetic) != saved_sig, "twin cleared before preset test")
+	_load_preset(1)
+	_check(_sig(cosmetic) == saved_sig, "preset 1 round-trips twin appearance through JSON (numbers converted safely)")
+	_delete_preset(1)
+	_check(not FileAccess.file_exists(_data_path("preset1")), "preset 1 delete removes its JSON")
+	_clear_body(cosmetic)
+	_check(_sig(cosmetic) != saved_sig, "twin cleared before config reload")
+	var restored := _load_state()
+	_check(restored and mode == MODE_PURE and _sig(cosmetic) == saved_sig, "cfg reload restores the pure twin look and pure mode")
+	_check(actor.body.is_worn(&"mouth") and actor.body.is_worn(&"neck"), "reloading the appearance config never touches real gameplay restraints")
+
+	# ---- catalog breadth on the pure twin: keep our full options usable ------
+	_clear_body(cosmetic)
+	var up_twin_ok := true
+	for i in up_opts.size():
+		_clear_body(cosmetic)
+		_pick_wear("upper", i)
+		if cosmetic.upper_rope == null or _worn_option_index("upper", up_spec, cosmetic) != i:
+			up_twin_ok = false
+			_st("  upper twin mismatch i=%d got=%d sig=%s" % [i, _worn_option_index("upper", up_spec, cosmetic), _sig(cosmetic)])
+	_check(up_twin_ok, "all 18 upper options wear on the pure twin and map back to their index")
+	_clear_body(cosmetic)
+	var mouth_opts: Array = rows["mouth"]["spec"]["options"]
+	var mouth_ok := true
+	for i in mouth_opts.size():
+		_clear_body(cosmetic)
+		_pick_wear("mouth", i)
+		var mo: Dictionary = mouth_opts[i]
+		var mi = cosmetic.binding_at(&"mouth")
+		if mi == null or int(mi.kind) != int(mo["kind"]) or bool(mi.dildo_gag) != bool(mo.get("dildo", false)):
+			mouth_ok = false
+			_st("  mouth option mismatch i=%d sig=%s" % [i, _sig(cosmetic)])
+	_check(mouth_ok, "all 10 mouth options wear and map correctly on the twin")
+	var chest_ok := true
+	var chest_opts: Array = rows["chest"]["spec"]["options"]
+	for i in chest_opts.size():
+		_clear_body(cosmetic)
+		# 0.03-fix4 rule: chest ropes are anchored by a worn upper rope
+		# (chest_rope_supported checks both CHEST_ANCHORS). That is our real
+		# catalog semantics, not a missing option; give the rope its prerequisite.
+		if i >= 3:
+			_pick_wear("upper", 0)
+		_pick_wear("chest", i)
+		var co: Dictionary = chest_opts[i]
+		var ci = cosmetic.binding_at(cosmetic.chest_belt_slot())
+		if ci == null or int(ci.kind) != int(co["kind"]) or bool(ci.advanced) != bool(co.get("advanced", false)) or bool(ci.navy) != bool(co.get("navy", false)):
+			chest_ok = false
+			_st("  chest option mismatch i=%d sig=%s" % [i, _sig(cosmetic)])
+	_check(chest_ok, "all 6 chest options (leather/rope × normal/advanced/navy) wear correctly")
+	_clear_body(cosmetic)
+	_pick_wear("eggs", 0)
+	_pick_wear("eggs", 1)
+	var esites := []
+	for sl in cosmetic.egg_slots(&""):
+		esites.append(str(cosmetic.binding_at(sl).egg_site))
+	esites.sort()
+	_check(esites == ["anus_inner", "vagina_inner"], "stacking eggs: both placement choices land in the right sites")
+	_clear_body(cosmetic)
+	_pick_wear("suit", 0)
+	_check(cosmetic.is_worn(Binding.SUIT_FRONT) and int(cosmetic.binding_at(Binding.SUIT_FRONT).kind) == int(Binding.Kind.LATEX_SUIT), "latex suit I option still wears on twin")
+	_clear_body(cosmetic)
+	_pick_wear("suit", 1)
+	_check(cosmetic.is_worn(Binding.SUIT_FRONT) and int(cosmetic.binding_at(Binding.SUIT_FRONT).kind) == int(Binding.Kind.LATEX_SUIT_II), "latex suit II sealed option still wears on twin")
+
+	# our 'release current layer' must never wipe the real body from pure mode
+	_clear_body(cosmetic)
+	_pick_wear("upper", 4)
+	_pick_wear("eyes", 0)
+	var real_keep_sig := _sig(actor.body)
+	_on_clear_all()
+	_check(cosmetic._worn.is_empty() and actor.view_body() == actor.body, "pure 解除当前层 clears the twin only")
+	_check(_sig(actor.body) == real_keep_sig and actor.body.is_worn(&"mouth") and actor.body.is_worn(&"neck"), "pure 解除当前层 leaves real gameplay restraints untouched")
+
+	# ---- real mode: our full catalog works on the real body too -------------
+	var twin_before_real := _sig(cosmetic)
+	var real_before_real := _sig(actor.body)
+	_set_mode(MODE_REAL)
+	_check(mode == MODE_REAL and uses_real_body() and actor.body.cosmetic_block_source == null and actor.view_body() == actor.body, "switching to real mode clears the slot shield and shows the real body")
+	_check(_sig(cosmetic) == twin_before_real and _sig(actor.body) == real_before_real, "switching workshop layer alone changes neither body")
+	_pick_wear("eyes", 0)
+	_check(actor.body.is_worn(&"eyes") and _sig(cosmetic) == twin_before_real, "real workshop eye mask writes the real body only")
+	_pick_wear("mouth", 1)
+	var rm = actor.body.binding_at(&"mouth")
+	_check(rm != null and int(rm.kind) == int(Binding.Kind.BALL_GAG) and rm.dildo_gag, "real workshop writes our dildo ball gag option (kind 2, dildo)")
+	# all 18 upper options map back correctly on the real body
+	var upper_all_ok := true
+	for i in up_opts.size():
+		_clear_body(actor.body)
+		_pick_wear("upper", i)
+		if actor.body.upper_rope == null or _worn_option_index("upper", up_spec, actor.body) != i:
+			upper_all_ok = false
+			_st("  upper real mismatch i=%d got=%d sig=%s" % [i, _worn_option_index("upper", up_spec, actor.body), _sig(actor.body)])
+	_check(upper_all_ok, "all 18 upper options wear on the real body and map back to their index")
+	_clear_body(actor.body)
+	_clear_body(cosmetic)
+	_test_garter_clear()
+	_test_k9_shield()
+	_test_k9_workshop()
+	_test_trainer_004()
+
+	# ---- trainer (real-body only, reversible basics) -------------------------
+	_select_tab("trainer")
+	_check(_trainer_page.visible and not _workshop_page.visible, "trainer tab switch works")
+	var p = actor
+	p.speed = 64.0
+	trainer._set_row(4, true)
+	_check(trainer.ROW_UI.size() == 31 and trainer.EXTRA_UI.size() == 3 and trainer.btn_hot != null, "trainer rebuilt with 31 row cards, 3 extra cards and a hotkey button")
+	_check(trainer.ROW_UI[4]["action"].text == "关闭" and trainer.ROW_UI[4]["dot"].text == "●", "trainer card reflects ON with mint dot and pink Close action")
+	_check(absf(float(p.speed) - 160.0) < 0.1, "trainer row 4: speed x2.5 from original 64")
+	trainer._set_row(4, false)
+	_check(trainer.ROW_UI[4]["action"].text == "开启" and trainer.ROW_UI[4]["dot"].text == "○", "trainer card returns to OFF state")
+	_check(absf(float(p.speed) - 64.0) < 0.1, "trainer row 4 off restores original speed")
+	var old_points = p.build.points
+	trainer._set_row(3, true)
+	_check(p.build.points == Vector3i(20, 20, 20) and p.strength >= 20 and p.dexterity >= 20, "trainer row 3: sets build.points (20,20,20); derived attributes follow")
+	trainer._set_row(3, false)
+	_check(p.build.points == old_points, "trainer row 3 off restores original build.points")
+	trainer._set_row(5, true)
+	_check(float(p.invisible_left) >= 9999.0 and float(p.invisible_cooldown) == 0.0, "trainer row 5: invisibility enabled")
+	trainer._set_row(5, false)
+	_check(float(p.invisible_left) == 0.0, "trainer row 5 off restores invisible_left")
+	p.balance.added = 42.0
+	trainer._set_row(9, true)
+	_check(absf(float(p.balance.added)) < 0.001, "trainer row 9: balance accumulation cleared")
+	trainer._set_row(9, false)
+	p.pleasure.value = 33.0
+	trainer._set_row(8, true)
+	_check(absf(float(p.pleasure.value)) < 0.001, "trainer row 8: pleasure zero")
+	trainer._set_row(8, false)
+	p.being_escorted = true
+	p.restraint_moving = true
+	p.restraint_controls = true
+	trainer._set_row(16, true)
+	_check(not p.being_escorted and not p.restraint_moving and not p.restraint_controls, "trainer row 16: clears escort flags on 0.03-fix4")
+	trainer._set_row(16, false)
+	trainer._set_row(29, true)
+	_check(p.restraint_controls == true, "trainer row 29: input lock enabled (restraint_controls)")
+	trainer._set_row(29, false)
+	_check(p.restraint_controls == false, "trainer row 29 off restores input lock")
+	# extras: mark and overdrive use our 0.03-fix4 native APIs
+	var ple = p.pleasure
+	var mark_before := float(ple.mark_left)
+	trainer._set_mark(true)
+	_check(float(ple.mark_left) >= 599.0, "trainer extra: mark applied for 600 seconds")
+	trainer._set_mark(false)
+	_check(absf(float(ple.mark_left) - mark_before) < 0.001, "trainer extra: mark off restores original duration")
+	trainer._set_overdrive(true)
+	_check(float(p.overdrive_left) >= 59.0, "trainer extra: overdrive starts")
+	trainer._set_overdrive(false)
+	_check(float(p.overdrive_left) == 0.0, "trainer extra: overdrive off clears timer")
+	_check(trainer._coins_cfg_path() is String and trainer._read_cfg_coins() is int, "trainer coin helpers run on 0.03-fix4 save paths")
+	trainer._all(false)
+
+	# ---- old v3 cosmetic configs migrate in place ----------------------------
+	# v3 mode 0/1 = appearance rules -> our slot-level pure mode; v3 mode 2 = real.
+	_select_tab("workshop")
+	_clear_body(cosmetic); _clear_body(actor.body)
+	var old_picks := {}
+	for key in rows:
+		old_picks[key] = rows[key]["picker"].selected
+	old_picks["upper"] = 16
+	old_picks["eyes"] = 0
+	var old_worn := {"upper": 16, "eyes": 0}
+	var c3 := ConfigFile.new()
+	c3.set_value("cosmetic", "version", 3)
+	c3.set_value("cosmetic", "mode", 0)
+	c3.set_value("cosmetic", "picks", old_picks)
+	c3.set_value("cosmetic", "worn", old_worn)
+	c3.set_value("cosmetic", "eggs", [])
+	_check(c3.save(STATE_PATH) == OK, "wrote a model v3 appearance config")
+	_state_loaded = false
+	var ok_v3 := _load_state()
+	_state_loaded = true
+	_apply_mode_effects()
+	_select_mode_control()
+	var v3up = cosmetic.upper_rope
+	_check(ok_v3 and mode == MODE_PURE and mode_picker.selected == 1 and cosmetic.is_worn(&"eyes") and v3up != null and int(v3up.front) == int(Upper.Front.JAPANESE) and int(v3up.back) == int(Upper.Back.PRAYER) and int(v3up.grade) == 3, "v3 appearance config (mode 0) migrates to pure slot-blocking mode and restores its upper+eyes look")
+	_check(actor.body.cosmetic_block_source == cosmetic and not uses_real_body() and actor.view_body() == cosmetic, "migrated pure mode activates the per-slot shield and shows the twin")
+	_check(actor.body._worn.is_empty(), "v3 appearance config load does not copy its look to the real body")
+	var v3_sig := _sig(cosmetic)
+	c3.set_value("cosmetic", "mode", 2)
+	c3.set_value("cosmetic", "picks", old_picks)
+	c3.save(STATE_PATH)
+	_clear_body(cosmetic); _clear_body(actor.body)
+	_state_loaded = false
+	var ok_v3r := _load_state()
+	_state_loaded = true
+	_apply_mode_effects()
+	_select_mode_control()
+	_check(ok_v3r and mode == MODE_REAL and mode_picker.selected == 0 and uses_real_body(), "v3 real config (mode 2) stays real workshop mode")
+	_check(_sig(cosmetic) == v3_sig and actor.view_body() == actor.body and actor.body.cosmetic_block_source == null, "migrated real mode rebuilds the hidden twin but installs no slot shield")
+
+	Options.k9_enabled = k9_setting_before
+	_apply_filter()
+	_st("SUMMARY pass=%d fail=%d" % [_st_pass, _st_fail])
+	_clear_body(actor.body)
+	_clear_body(cosmetic)
+	get_tree().paused = false
+	await get_tree().process_frame
+	get_tree().quit()
