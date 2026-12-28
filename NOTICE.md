@@ -9,15 +9,16 @@
 - **游戏素材不在代码许可内**：立绘、头像、图标、场景、模型、动画、音乐、语音、音效、字体、台词、剧情等非代码内容（含代码文件中嵌入的台词/剧情）归各自权利人所有；上游 [ASSET_RIGHTS.md](https://github.com/Nerou2/mahou-shoujo-escape-godot/blob/0.04/ASSET_RIGHTS.md) 说明公开仓库与下载不另行授予这些素材的复制、修改、再分发或商用许可。
 - 本仓库**不包含**任何游戏素材文件、截图或官方 exe/apk，也不包含任何第三方 keystore/口令。
 
-## 2. 月光工坊 · ModForge（界面 / 框架参考与借用）
+## 2. 月光工坊 · ModForge（命名 / 界面风格 / 部分素材参考）
 
 - **作者**：月光工坊（GitHub：[@Annywer](https://github.com/Annywer)）
 - **代码仓库**：https://github.com/Annywer/mahou-shoujo-escape-godot （分支 `feature/moonlight-modforge`；上游 `main` 为基底）
 - **上游 PR**：[#3 — Add Moonlight ModForge 0.3.18 mod framework and 11 mods](https://github.com/Nerou2/mahou-shoujo-escape-godot/pull/3)
 - **许可**：**GPL-3.0-only**（PR 说明、`modforge/NOTICE.md` 与仓库根 `LICENSE`）。其 NOTICE 节选：“本目录（`modforge/`）的代码是《魔法少女又白给了 · 逃出地下工厂》0.3.18 的独立 Mod 扩展与本地市场实现，作为上游项目的可选贡献提交。代码许可：GPL-3.0-only，与仓库根目录 LICENSE 一致。不包含游戏本体、立绘、音频、字体、模型等游戏素材；这些内容的权利归原作者及相应权利人。”
 - **本改版的借用/参考**（按维护者说明）：本改版沿用「月光工坊」的命名，控制台 F8 双页面板的 **UI 风格与部分素材**借用/参考自月光工坊的 ModForge 面板与项目。除第 3 节所列移植自巧琳的部分外，其余功能逻辑为我们的改版实现。相关部分按 GPL-3.0-only 保留原作者署名与许可；本仓库不再额外限制这些部分的使用。
+- **不是拿月光工坊的工程来改的**：本改版不是基于月光工坊的 ModForge 工程或其分支修改而来；工程基线是官方 0.04 源码 + 我们 0.03-fix4 改版源码，只借用了月光工坊的面板命名、UI 风格与部分素材。
 
-## 3. 巧琳 · gfactory_online04（修改器 / 拘束工坊 移植来源）
+## 3. 巧琳 · gfactory_online04（修改器页移植来源；拘束工坊 UI 参考）
 
 - **作者**：巧琳（GitHub：[@qiaolin523](https://github.com/qiaolin523)）
 - **原模块**：《联机0.4 三合一工具箱（gfactory_online04）》（`main.gd`、`trainer.gd`、`workshop.gd`、`o04_util.gd`、`infinite.gd`；本地留档版本 1.1.6，作者巧琳）。本地留档来自 QQ 群「白给再一再二不再三」分享的月光工坊独立模块包（`mods.7z`，SHA-256 `75c472837b0693977f86036293d7709310ffc7c5c6afd576a34953b2f42ebe7f`），在 `参考与上游/月光工坊_独立模块/`。
