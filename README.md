@@ -32,6 +32,10 @@
 | `docs/0.04修复验收记录-20261227.md` | 复核修复与腿环白名单的验收（第二版） |
 | `docs/0.04_K9接入工坊验收记录-20261227.md` | K9 接入工坊与社区模组开关门控的验收（第三版） |
 
+## 分发说明（先看这条）
+
+**本仓库只发布改动内容（源码、脚本、文档），不发布游戏本体，也不发布改版成品 exe / APK。** 改版的 exe / APK 内打包了官方游戏素材（立绘、音频、字体、文本等），而这些素材**不在 GPL 范围内、上游也不另行授予再分发许可**（见上游 [ASSET_RIGHTS.md](https://github.com/Nerou2/mahou-shoujo-escape-godot/blob/0.04/ASSET_RIGHTS.md)）。想运行改版，请先从[上游 Releases](https://github.com/Nerou2/mahou-shoujo-escape-godot/releases) 获取正版 0.04，再按本文「从源码构建」用官方底包 + 本仓库的源码/脚本自行构建。
+
 ## 许可（重要）
 
 - **本仓库的代码**（我们改动/新增的 GDScript、测试、构建脚本、文档）按 **GNU GPL 第 3 版，仅此版本（GPL-3.0-only）** 发布；全文见 [`LICENSE`](LICENSE)。无任何担保。
