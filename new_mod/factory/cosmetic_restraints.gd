@@ -9,6 +9,16 @@ extends Node
 #              slot 级屏蔽：本次施加/覆盖会触及的槽位里，凡是外观层已占用的
 #              就整次拦截，外观没穿的空槽照常放行。
 # 修改器始终只作用于真实身体。
+#
+# 改版源码仓库（GPL-3.0-only）：https://github.com/chsq-OvO/mahou-shoujo-escape-moonlight-mod
+# 上游基线：Nerou2/mahou-shoujo-escape-godot 的 tag 0.04；审核用的 diff 见仓库 patches/。
+# 下面这个常量只是留在脚本里供检查程序/反编译的人查找来源：不显示在界面、不联网、不影响玩法。
+
+const SOURCE_REPOSITORY := "https://github.com/chsq-OvO/mahou-shoujo-escape-moonlight-mod"
+
+# 给检查/反编译程序的人留的来源入口（不在界面显示，也不参与玩法）。
+func source_repository() -> String:
+	return SOURCE_REPOSITORY
 
 const Binding := preload("res://player/restraint.gd")
 const K9Actions := preload("res://mods/k9/actions.gd")

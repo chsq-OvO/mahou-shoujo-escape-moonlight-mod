@@ -5,7 +5,7 @@
 
 - 上游游戏工程：[Nerou2/mahou-shoujo-escape-godot](https://github.com/Nerou2/mahou-shoujo-escape-godot)
 - 改版所基于的上游版本：**tag `0.04`**（commit [`cf290934b2933574468485ffbbedd488642956ed`](https://github.com/Nerou2/mahou-shoujo-escape-godot/tree/cf290934b2933574468485ffbbedd488642956ed)）
-- 当前源码对应成品：0.04 改版第二/第三版（生产脚本 **18 个**，自测 **164 PASS / 0 FAIL**，PC + Android 共存包）
+- 当前源码对应成品：2026-12-28 重打的「第三版 + 来源常量」（生产脚本 **18 个**，自测 **164 PASS / 0 FAIL**，PC + Android 共存包；成品哈希见下面「成品哈希」）
 
 > 非官方改版，与 Nerou2 无关。依据 [GNU GPL v3](LICENSE)（`GPL-3.0-only`）发布，详见下面「许可」。
 
@@ -33,9 +33,33 @@
 | `docs/0.04修复验收记录-20261227.md` | 复核修复与腿环白名单的验收（第二版） |
 | `docs/0.04_K9接入工坊验收记录-20261227.md` | K9 接入工坊与社区模组开关门控的验收（第三版） |
 
+## 如何审核改动（给原作者 / 审核者）
+
+本仓库不含游戏本体；审核只需要比较 `new_mod/` 与上游 tag `0.04` 的同路径文件。
+
+1. **直接读补丁** — [`patches/`](patches/) 是从上游 `0.04`（`cf290934…`）到本仓库 `new_mod/` 的 unified diff，分三个文件：
+   - [`patches/canonical-13.patch`](patches/canonical-13.patch)：13 个直接基于上游**同路径源码**合并的文件，可逐行读；
+   - [`patches/gdre-based-2.patch`](patches/gdre-based-2.patch)：`factory/factory.gd`、`factory/title_screen.gd`，基于 GDRE 反编译稿合并，diff 含反编译写法噪声（大量语义相同的写法差异），请看行为；
+   - [`patches/new-files-3.patch`](patches/new-files-3.patch)：3 个新增文件（`factory/cosmetic_restraints.gd`、`factory/moonlight_console/trainer.gd`、`factory/moonlight_console/console_util.gd`）。
+
+   三个补丁全部应用到上游 `0.04` 后，18 个文件与本仓库 `new_mod/` 逐字节一致（已用 `git apply` + `cmp` 验证）。行尾：上游 0.04 的 `.gd` 是 CRLF，本仓库用 `.gitattributes` 固定 LF；补丁按 LF 生成，CRLF 工作区可加 `--ignore-whitespace` 应用。逐文件改动要点、功能→文件对照、应用/验证命令见 [`patches/README.md`](patches/README.md)。
+2. **不用补丁** — `new_mod/` 的 18 个文件保持游戏内相对路径，按路径覆盖到上游 0.04 源码树，得到的就是本改版的完整源码。
+3. **测试与记录** — `selftest/tests.gd` 是 164 项自测（用 `src/make_selftest.py` 并进 `cosmetic_restraints.gd` 后编译运行，见下面「自测」）；`docs/` 是移植、复核与验收记录；[`NOTICE.md`](NOTICE.md) 是来源声明（修改器页移植自巧琳 `gfactory_online04`、拘束工坊只借 UI / 内容重做、月光工坊为命名 / UI 风格 / 部分素材来源）。
+
 ## 分发说明（先看这条）
 
 **本仓库只发布改动内容（源码、脚本、文档），不发布游戏本体，也不发布改版成品 exe / APK。** 改版的 exe / APK 内打包了官方游戏素材（立绘、音频、字体、文本等），而这些素材**不在 GPL 范围内、上游也不另行授予再分发许可**（见上游 [ASSET_RIGHTS.md](https://github.com/Nerou2/mahou-shoujo-escape-godot/blob/0.04/ASSET_RIGHTS.md)）。想运行改版，请先从[上游 Releases](https://github.com/Nerou2/mahou-shoujo-escape-godot/releases) 获取正版 0.04，再按本文「从源码构建」用官方底包 + 本仓库的源码/脚本自行构建。
+
+### 成品哈希（对应本仓库源码；成品本身不在本仓库）
+
+| 成品（QQ 群发出的改版包内，仅作对照） | 大小 | SHA-256 |
+|---|---|---|
+| `逃出地下工厂_改版_0.04_月光工坊控制台_手机UI版.exe` | 389,403,888 B | `c3b0e95972fee732136cf6e1564550e4901c30a0f51b38f0bed4cd1da28dbf60` |
+| `逃出地下工厂_改版_0.04_月光工坊控制台_手机UI版_Android_共存包.apk` | 313,339,429 B | `acd319a703137d3cb652872aaf38476c24b2e9c3c39d5dd0c08465f341a7e8bc` |
+
+- 由 `new_mod/` 编译、打进官方 0.04 底包得到；过程与验证见 [`docs/0.04_来源提示重打记录-20261228.md`](docs/0.04_来源提示重打记录-20261228.md)。
+- **改版包根目录的 `SOURCE.txt`** 写有本仓库地址、对应提交、审核入口与许可说明（给原作者 / 审核者看，游戏界面不显示）。
+- 源码里另有来源常量 `SOURCE_REPOSITORY`（`new_mod/factory/cosmetic_restraints.gd` 顶部，不在界面显示、不联网、不影响玩法）：APK 的 `assets/factory/cosmetic_restraints.gdc` 解压后可直接搜到仓库 URL；PC exe 用 GDRE 反编译也能看到 `SOURCE_REPOSITORY` 与 `source_repository()`。
 
 ## 许可（重要）
 
@@ -50,6 +74,7 @@
 ```
 new_mod/                 改版的 18 个 GDScript（保持游戏内相对路径；覆盖到上游 0.04 源码树同名位置即可）
   factory/...  player/...  mods/k9/distribution.gd
+patches/                 对上游 0.04 的 unified diff（canonical-13 / gdre-based-2 / new-files-3）与审核说明
 selftest/tests.gd        自测（164 项）；title_screen_selftest.gd 为测试专用自动读档入口
 src/make_selftest.py     生成 selftest 脚本（host + tests）
 build_pc.sh              用 GDRE 把编译后的 gdc 打进官方 0.04 PC exe
@@ -61,7 +86,7 @@ docs/                    开发与验收记录
 LICENSE / NOTICE.md      许可与来源声明
 ```
 
-`new_mod/` 也可以整体视为一个 patch set：把里面 18 个文件按相对路径覆盖到上游 `0.04` 源码树上，就是完整的改版源码（上游 0.04 代码 + 我们的改动）。
+`new_mod/` 也可以整体视为一个 patch set：把里面 18 个文件按相对路径覆盖到上游 `0.04` 源码树上，就是完整的改版源码（上游 0.04 代码 + 我们的改动）。现成的 unified diff 见 [`patches/`](patches/)。
 
 ## 从源码构建
 

@@ -1,0 +1,2660 @@
+diff --git a/factory/factory.gd b/factory/factory.gd
+index 315e80f..c17d00d 100644
+--- a/factory/factory.gd
++++ b/factory/factory.gd
+@@ -4,71 +4,71 @@ signal hold_notice_changed(message: String)
+ signal mana_absorption_started
+ signal spell_aim_changed(previous, current)
+ 
+-const Playfield := preload("res://factory/playfield.gd")
+-const Pickup := preload("res://factory/item_pickup.gd")
+-const GroundPickup := preload("res://factory/ground_pickup.gd")
+-const WallVent := preload("res://factory/wall_vent.gd")
+-const WallCrevice := preload("res://factory/wall_crevice.gd")
+-const Openable := preload("res://factory/openable.gd")
+-const AccessDoor := preload("res://factory/access_door.gd")
+-const HingedDoor := preload("res://factory/hinged_door.gd")
+-const FloorPlan := preload("res://factory/floor.gd")
+-const Patrol := preload("res://factory/patrol.gd")
+-const ManaSpring := preload("res://factory/mana_spring.gd")
+-const MagicBolt := preload("res://factory/magic_bolt.gd")
+-const CaptureArm := preload("res://factory/capture_arm.gd")
++const Playfield: = preload("res://factory/playfield.gd")
++const Pickup: = preload("res://factory/item_pickup.gd")
++const GroundPickup: = preload("res://factory/ground_pickup.gd")
++const WallVent: = preload("res://factory/wall_vent.gd")
++const WallCrevice: = preload("res://factory/wall_crevice.gd")
++const Openable: = preload("res://factory/openable.gd")
++const AccessDoor: = preload("res://factory/access_door.gd")
++const HingedDoor: = preload("res://factory/hinged_door.gd")
++const FloorPlan: = preload("res://factory/floor.gd")
++const Patrol: = preload("res://factory/patrol.gd")
++const ManaSpring: = preload("res://factory/mana_spring.gd")
++const MagicBolt: = preload("res://factory/magic_bolt.gd")
++const CaptureArm: = preload("res://factory/capture_arm.gd")
+ var capture_arms: Array[CaptureArm] = []
+-var arm_memory := {}
+-const LineTraps := preload("res://factory/line_traps.gd")
++var arm_memory: = {}
++const LineTraps: = preload("res://factory/line_traps.gd")
+ var lines: LineTraps
+-var line_memory := {}
+-const ShockCapsule := preload("res://items/shock_capsule.gd")
+-const DAZZLE_RADIUS := 1.0 * Patrol.UNITS_PER_METRE
+-const BLINK_RADIUS := 1.5 * Patrol.UNITS_PER_METRE
+-const BURST_RADIUS := 48.0
+-@onready var area_aim := preload("res://factory/area_aim.gd").new()
+-@onready var throw_button: Button = $Overlay/Location/InventoryBar.throw_button
+-var _aim_screen := Vector2.INF
+-var _aim_finger := -1
+-const INFO_RANGE := 20.0
+-enum Detail { BED, WALL, DOOR, OPEN_DOOR, LOCKER, OPEN_LOCKER, KNOB, CREVICE, READER, DRONE, BOX, RACK, CRATE }
+-const BED_INFO := ["单人床", "仰躺时体力恢复 +75%\n床上挣扎、滑脱体力消耗 −30%", Detail.BED]
+-const WALL_INFO := ["牢房墙壁", "", Detail.WALL]
+-const DOOR_DETAILS := [
+-	"双面把手",
+-	"已打开",
++var line_memory: = {}
++const ShockCapsule: = preload("res://items/shock_capsule.gd")
++const DAZZLE_RADIUS: = 1.0 * Patrol.UNITS_PER_METRE
++const BLINK_RADIUS: = 1.5 * Patrol.UNITS_PER_METRE
++const BURST_RADIUS: = 48.0
++@onready var area_aim: = preload("res://factory/area_aim.gd").new()
++@onready var throw_button: Button = $Overlay / Location / InventoryBar.throw_button
++var _aim_screen: = Vector2.INF
++var _aim_finger: = -1
++const INFO_RANGE: = 20.0
++enum Detail{BED, WALL, DOOR, OPEN_DOOR, LOCKER, OPEN_LOCKER, KNOB, CREVICE, READER, DRONE, BOX, RACK, CRATE}
++const BED_INFO: = ["单人床", "仰躺时体力恢复 +75%\n床上挣扎、滑脱体力消耗 −30%", Detail.BED]
++const WALL_INFO: = ["牢房墙壁", "", Detail.WALL]
++const DOOR_DETAILS: = [
++	"双面把手", 
++	"已打开", 
+ ]
+-const LOCKER_INFO := ["储物柜", "左上把手", Detail.LOCKER, "转门"]
+-const OPEN_LOCKER_INFO := ["储物柜", "已打开 · 空", Detail.OPEN_LOCKER, "转门"]
+-const Actor := preload("res://player/player.gd")
++const LOCKER_INFO: = ["储物柜", "左上把手", Detail.LOCKER, "转门"]
++const OPEN_LOCKER_INFO: = ["储物柜", "已打开 · 空", Detail.OPEN_LOCKER, "转门"]
++const Actor: = preload("res://player/player.gd")
+ 
+-@onready var camera: Camera2D = $Player/Camera
++@onready var camera: Camera2D = $Player / Camera
+ @onready var player: Actor = $Player
+-@onready var spell_fx := preload("res://factory/spell_fx.gd").new()
+-@onready var exit_gate: AccessDoor = $Doors/Exit
+-@onready var cell_gate: Openable = $Doors/CellOne
++@onready var spell_fx: = preload("res://factory/spell_fx.gd").new()
++@onready var exit_gate: AccessDoor = $Doors / Exit
++@onready var cell_gate: Openable = $Doors / CellOne
+ @onready var locker = get_node_or_null("Equipment/CellOneLocker")
+-@onready var bed: Actor.Bed = $Equipment/CellOneBed
++@onready var bed: Actor.Bed = $Equipment / CellOneBed
+ var ducts: Array[WallVent] = []
+ var crevices: Array[WallCrevice] = []
+ @onready var perception = $Perception
+ var openables: Array[Openable] = []
+ var pickups: Array[Pickup] = []
+-var _item_area := Rect2()
++var _item_area: = Rect2()
+ var _near_pickups: Array[Pickup] = []
+ var pickup_choices: Array[Pickup] = []
+ var _chosen_pickup: Pickup
+ var _near_springs: Array[ManaSpring] = []
+-const DOOR_SPEED_FACTOR := 0.50
+-const DIFFICULT_GRIP_SPEED := 0.25
+-const HOLD_BASE := 3.0
+-const HOLD_PER_BINDING := 1.0
+-const INTERACT_WINDOW := 0.14
+-var _approach_left := 0.0
++const DOOR_SPEED_FACTOR: = 0.5
++const DIFFICULT_GRIP_SPEED: = 0.25
++const HOLD_BASE: = 3.0
++const HOLD_PER_BINDING: = 1.0
++const INTERACT_WINDOW: = 0.14
++var _approach_left: = 0.0
+ var aimed_spell: Actor.Spell:
+ 	set(next):
+ 		if aimed_spell == next: return
+-		var previous := aimed_spell
++		var previous: = aimed_spell
+ 		aimed_spell = next
+ 		if next:
+ 			player.clear_bolt_press()
+@@ -79,45 +79,46 @@ var channel: ManaSpring:
+ 	set(next):
+ 		channel = next
+ 		spell_fx.set_spring(next)
+-var run_seconds := 0.0
+-@onready var mana_springs := $ManaSprings.get_children()
++var run_seconds: = 0.0
++@onready var mana_springs: = $ManaSprings.get_children()
+ var hold_target: Node2D:
+ 	set(next):
+ 		hold_target = next
+ 		player.steady_interaction(next != null)
+-# A list click starts a timed interaction without a physical button to hold.
++
+ var _hold_source: StringName = &""
+-var _hold_finger := -1
+-var _hold_slot := -1
+-var _hold_relocates := false
+-var _nudging := false
++var _hold_finger: = -1
++var _hold_slot: = -1
++var _hold_relocates: = false
++var _nudging: = false
+ var _hold_item: Actor.Item
+-var _held_seconds := 0.0
+-var _mouse_drag := Vector2.ZERO
+-const POINTER_HOLD_TIME := 0.18
+-const POINTER_DRAG_PIXELS := 6.0
+-const TouchSticks := preload("res://factory/touch_sticks.gd")
+-@onready var walk_stick := TouchSticks.new(TouchSticks.Mode.MOVE)
+-var _tap_detail := -1
+-var _tap_screen := Vector2.ZERO
+-var _tap_time := 0.0
+-var _camera_follow_started := false
++var _held_seconds: = 0.0
++var _mouse_drag: = Vector2.ZERO
++const POINTER_HOLD_TIME: = 0.18
++const POINTER_DRAG_PIXELS: = 6.0
++const TouchSticks: = preload("res://factory/touch_sticks.gd")
++@onready var walk_stick: = TouchSticks.new(TouchSticks.Mode.MOVE)
++var _tap_detail: = -1
++var _tap_screen: = Vector2.ZERO
++var _tap_time: = 0.0
++var _camera_follow_started: = false
+ var _shot_kick: Tween
++var _shot_face_target: Patrol
+ const PickTrial = preload("res://factory/lockpick_trial.gd")
+ var door_names: Dictionary
+-var cell_bounds := Rect2(FloorPlan.START_CELL.position * FloorPlan.CELL, FloorPlan.START_CELL.size * FloorPlan.CELL)
++var cell_bounds: = Rect2(FloorPlan.START_CELL.position * FloorPlan.CELL, FloorPlan.START_CELL.size * FloorPlan.CELL)
+ var cell_walls: Array[Rect2] = []
+ 
+-func _ready() -> void:
++func _ready() -> void :
+ 	$Overlay.add_child(walk_stick)
+ 	add_child(area_aim)
+ 	throw_button.toggled.connect(_on_throw_toggled)
+ 	$InputDevice.changed.connect(_sync_throw_button)
+ 	player.inventory.changed.connect(_sync_throw_button)
+-	# Inventory shortcuts can consume the key before field input sees it.
+-	player.inventory.changed.connect(func(): _approach_left = 0.0)
++
++	player.inventory.changed.connect( func(): _approach_left = 0.0)
+ 	_sync_throw_button()
+-	walk_stick.changed.connect(func(axis: Vector2): player.set_touch_axis(axis, walk_stick.sprinting))
++	walk_stick.changed.connect( func(axis: Vector2): player.set_touch_axis(axis, walk_stick.sprinting))
+ 	player.actions_interrupted.connect(_interrupt_actions)
+ 	player.vibration_started.connect(_flash_vibration)
+ 	player.techniques.strike.connect(_melee_strike)
+@@ -153,9 +154,9 @@ func _ready() -> void:
+ 	player.fall_item_dropped.connect(_drop_item.bind(false, Vector2.INF, Vector2.ZERO, true))
+ 	player.posture_changed.connect(_cancel_hold.unbind(1))
+ 	process_physics_priority = 2
+-	door_names = {cell_gate: "牢门", $Doors/Storage: "储物室门", $Doors/Exit: "出口大门"}
++	door_names = {cell_gate: "牢门", $Doors / Storage: "储物室门", $Doors / Exit: "出口大门"}
+ 	player.spell_cast.connect(perception.on_spell_cast)
+-	player.spell_cast.connect(func(_spell, result, _method):
++	player.spell_cast.connect( func(_spell, result, _method):
+ 		if result == Actor.Spell.Result.STARTED:
+ 			_cancel_aim()
+ 			_cancel_hold()
+@@ -172,9 +173,9 @@ func _ready() -> void:
+ 	get_viewport().size_changed.connect(_fit_camera)
+ 	_fit_camera()
+ 
+-func _fit_camera() -> void:
+-	var viewport_size := get_viewport_rect().size
+-	var field := Playfield.rect(viewport_size)
++func _fit_camera() -> void :
++	var viewport_size: = get_viewport_rect().size
++	var field: = Playfield.rect(viewport_size)
+ 	camera.zoom = Vector2.ONE * (field.size.y / Playfield.ROOM_VIEW_HEIGHT)
+ 	var bounds: Rect2i = $Floor.view_bounds()
+ 	camera.limit_left = bounds.position.x
+@@ -185,106 +186,177 @@ func _fit_camera() -> void:
+ 	if _camera_follow_started:
+ 		camera.force_update_scroll()
+ 		return
+-	# Frame the starting room before following the player.
++
+ 	camera.offset = Vector2.ZERO
+-	var cell_center := cell_bounds.get_center()
++	var cell_center: = cell_bounds.get_center()
+ 	camera.align()
+ 	camera.reset_smoothing()
+ 	camera.force_update_scroll()
+ 	camera.offset = (get_canvas_transform() * cell_center - field.get_center()) / camera.zoom
+ 	camera.force_update_scroll()
+ 
+-func _launch_bolt(direction: Vector2, subject: Node2D, charge: float, damage: int) -> void:
+-	var bolt := MagicBolt.new()
++func _launch_bolt(direction: Vector2, subject: Node2D, charge: float, damage: int) -> void :
++	var bolt: = MagicBolt.new()
+ 	bolt.direction = direction
+-	if player.body.blindfold_level == 0 and player.bolt_aim.is_zero_approx():
+-		# Resolve the current selection on release, including casts from the HUD.
++	# Auto-aim only turns the character toward the nearest visible enemy; the
++	# bolt itself flies straight along the resulting facing (no homing target).
++	var auto_target: = _nearest_aim_target(player.marker.global_position, MagicBolt.MAX_TRAVEL)
++	var auto_aimed: = auto_target != null and not player.marker.global_position.is_equal_approx(auto_target.global_position)
++	if auto_aimed:
++		_face_aim_target(auto_target)
++		direction = player.marker.global_position.direction_to(auto_target.global_position)
++		bolt.direction = direction
++		bolt.target = null
++		_shot_face_target = auto_target
++	elif player.body.blindfold_level == 0 and player.bolt_aim.is_zero_approx():
++
+ 		bolt.target = perception.enemy_at(perception.selected)
+ 		if not bolt.target and subject is Patrol and subject.health > 0 and not subject.is_queued_for_deletion():
+ 			bolt.target = subject
+ 	bolt.charge = charge
+ 	bolt.damage = damage
+ 	add_child(bolt)
+-	var tip := Actor.Footprint.arrow_base(Actor.BODY_PROPORTIONS[player.posture]) + Actor.Footprint.ARROW_SHAPE[0]
+-	var muzzle := player.marker.to_global(tip)
+-	if not player.bolt_aim.is_zero_approx():
+-		muzzle = player.marker.global_position + direction*tip.length()
++	var tip: = Actor.Footprint.arrow_base(Actor.BODY_PROPORTIONS[player.posture]) + Actor.Footprint.ARROW_SHAPE[0]
++	var muzzle: = player.marker.to_global(tip)
++	if auto_aimed or not player.bolt_aim.is_zero_approx():
++		muzzle = player.marker.global_position + direction * tip.length()
+ 	if player.capture_arm:
+ 		bolt.target = null
+-		var start := player.marker.global_position
++		var start: = player.marker.global_position
+ 		bolt.direction = start.direction_to(player.capture_arm.global_position)
+-		muzzle = start + bolt.direction*tip.length()
++		muzzle = start + bolt.direction * tip.length()
+ 	bolt.launch(player, $Sight, muzzle)
+ 
+-func _patrol_changed(unit: Patrol) -> void:
++func _patrol_changed(unit: Patrol) -> void :
+ 	if perception.selected >= 0 and perception.findings[perception.selected].key == unit:
+ 		perception.survey_changed.emit()
+ 
++func _nearest_aim_target(origin: Vector2, reach: float) -> Patrol:
++	if player.body.blindfold_level > 0 or player.capture_arm != null:
++		return null
++	var best: Patrol
++	var best_entry: float = reach
++	for node in get_tree().get_nodes_in_group(&"melee_targets"):
++		var unit: = node as Patrol
++		if unit == null or unit.is_queued_for_deletion() or unit.health <= 0:
++			continue
++		var offset: = unit.global_position - origin
++		var entry: = maxf(0.0, offset.length() - unit.hull_radius)
++		if entry > best_entry:
++			continue
++		if not $Sight.can_see(unit.global_position, false, true):
++			continue
++		best = unit
++		best_entry = entry
++	return best
++
++func _face_aim_target(unit: Patrol) -> bool:
++	var marker: Actor.Footprint = player.marker
++	var offset: Vector2 = unit.global_position - marker.global_position
++	if offset.length_squared() < 0.0001:
++		return false
++	var heading: float = Vector2.UP.angle_to(offset) - player.global_rotation
++	var world_heading: float = player.global_rotation + heading
++	# Use the same collision/support checks as the normal movement turn so the
++	# body never rotates through walls, seats, or a bed.
++	var at: Vector2 = marker.turn_center(player.posture, world_heading, not player.zipper_hook)
++	if at == Vector2.INF or not player.support_allows_pose(at, world_heading, player.posture):
++		return false
++	player.global_position = at
++	marker.rotation = heading
++	marker.force_update_transform()
++	return true
++
++func _advance_auto_face() -> void:
++	var pending: = _shot_face_target
++	_shot_face_target = null
++	if player.casting == Actor.BOLT and not player.locked and not player.restraint_controls:
++		var target: = _nearest_aim_target(player.marker.global_position, MagicBolt.MAX_TRAVEL)
++		if target != null:
++			_face_aim_target(target)
++			return
++	# Re-apply after the player's own movement turn in the same physics tick so
++	# the gun shot's facing remains visible on the rendered frame.
++	if pending != null and is_instance_valid(pending) and pending.health > 0 and pending.visible:
++		_face_aim_target(pending)
++
+ func firearm_direction(origin: Vector2, facing: Vector2) -> Vector2:
++	var rank: int = player.techniques.gun_rank
++	if rank > 0:
++		var auto_target: = _nearest_aim_target(origin, Actor.Techniques.Firearm.RANGE[rank])
++		if auto_target != null and not origin.is_equal_approx(auto_target.global_position):
++			return origin.direction_to(auto_target.global_position)
+ 	var unit = perception.enemy_at(perception.selected)
+-	if unit and not player.body.blindfold_level and $Sight.can_see(unit.global_position,false,true) and not origin.is_equal_approx(unit.global_position):
++	if unit and not player.body.blindfold_level and $Sight.can_see(unit.global_position, false, true) and not origin.is_equal_approx(unit.global_position):
+ 		return origin.direction_to(unit.global_position)
+ 	return facing
+ 
+-func _melee_strike(move: Actor.Techniques.Move, direction: Vector2, reach: float, heights: int, damage: int) -> void:
+-	var origin := player.marker.global_position
+-	var moves := player.techniques
++func _melee_strike(move: Actor.Techniques.Move, direction: Vector2, reach: float, heights: int, damage: int) -> void :
++	var origin: = player.marker.global_position
++	var moves: = player.techniques
+ 	if move == Actor.Techniques.Move.PUNCH and moves.gun_rank:
+-		var shot := MagicBolt.new()
++		var shot: = MagicBolt.new()
+ 		shot.gun_rank = moves.gun_rank
+-		shot.direction = firearm_direction(origin,direction)
++		var auto_target: = _nearest_aim_target(origin, moves.Firearm.RANGE[moves.gun_rank])
++		if auto_target != null and not origin.is_equal_approx(auto_target.global_position):
++			_face_aim_target(auto_target)
++			origin = player.marker.global_position
++			shot.direction = origin.direction_to(auto_target.global_position)
++			_shot_face_target = auto_target
++		else:
++			shot.direction = firearm_direction(origin, direction)
+ 		shot.damage = damage
+ 		if moves.gun_rank == moves.Firearm.RIFLE:
+ 			shot.direction = shot.direction.rotated(deg_to_rad(moves.Firearm.SPRAY[moves.burst_index]))
+ 		moves.swing_angle = Vector2.UP.angle_to(shot.direction)
+ 		if _camera_follow_started:
+ 			if _shot_kick: _shot_kick.kill()
+-			camera.offset = -shot.direction * moves.Firearm.RECOIL[moves.gun_rank]
++			camera.offset = - shot.direction * moves.Firearm.RECOIL[moves.gun_rank]
+ 			_shot_kick = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+ 			if moves.gun_rank == moves.Firearm.SNIPER:
+-				_shot_kick.tween_property(camera,"offset",shot.direction * 0.8,0.14).set_trans(Tween.TRANS_QUAD)
+-				_shot_kick.tween_property(camera,"offset",Vector2.ZERO,0.19).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
++				_shot_kick.tween_property(camera, "offset", shot.direction * 0.8, 0.14).set_trans(Tween.TRANS_QUAD)
++				_shot_kick.tween_property(camera, "offset", Vector2.ZERO, 0.19).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+ 			else:
+-				_shot_kick.tween_property(camera,"offset",Vector2.ZERO,0.1 + moves.Firearm.RECOIL[moves.gun_rank] * 0.04)
++				_shot_kick.tween_property(camera, "offset", Vector2.ZERO, 0.1 + moves.Firearm.RECOIL[moves.gun_rank] * 0.04)
+ 		add_child(shot)
+-		shot.launch(player,$Sight,origin + shot.direction * 12.0)
++		shot.launch(player, $Sight, origin + shot.direction * 12.0)
+ 		return
+ 	if move == Actor.Techniques.Move.PUNCH and moves.swing_ranged:
+-		var wave := MagicBolt.new()
++		var wave: = MagicBolt.new()
+ 		wave.direction = direction
+ 		wave.damage = damage
+ 		add_child(wave)
+-		wave.launch_wave(player,$Sight,moves.swing_strong)
++		wave.launch_wave(player, $Sight, moves.swing_strong)
+ 		return
+-	# Reacquire on each swing, including held punches. Measure reach to the near rim.
++
+ 	var nearest: PhysicsBody2D
+-	var best := INF
+-	var aim := direction
++	var best: = INF
++	var aim: = direction
+ 	for unit: PhysicsBody2D in get_tree().get_nodes_in_group(&"melee_targets"):
+ 		if unit.is_queued_for_deletion() or unit.health <= 0 or (unit.heights & heights) == 0:
+ 			continue
+-		var offset := unit.global_position - origin
+-		var entry := maxf(0.0, offset.length() - unit.hull_radius)
++		var offset: = unit.global_position - origin
++		var entry: = maxf(0.0, offset.length() - unit.hull_radius)
+ 		if entry > reach or entry > best:
+ 			continue
+-		var toward := direction if offset.is_zero_approx() else offset.normalized()
++		var toward: = direction if offset.is_zero_approx() else offset.normalized()
+ 		if move == Actor.Techniques.Move.KICK:
+-			if toward.dot(direction) < -0.00001:
++			if toward.dot(direction) < -1e-05:
+ 				continue
+ 		elif player.body.arm_grade > 0 and not player.environment_contact(&"hand", origin + toward * entry, unit.heights & heights):
+ 			continue
+ 		if entry == best and toward.dot(direction) <= aim.dot(direction):
+ 			continue
+-		var ray := PhysicsRayQueryParameters2D.create(origin, origin + toward * maxf(0.01, entry), 1, [player.get_rid(), unit.get_rid()])
++		var ray: = PhysicsRayQueryParameters2D.create(origin, origin + toward * maxf(0.01, entry), 1, [player.get_rid(), unit.get_rid()])
+ 		ray.hit_from_inside = true
+ 		if player.get_world_2d().direct_space_state.intersect_ray(ray).is_empty():
+ 			best = entry
+ 			aim = toward
+ 			nearest = unit
+ 	if nearest:
+-		# Keep the movement heading and posture footprint independent from the attack.
++
+ 		player.techniques.swing_angle = Vector2.UP.angle_to(aim)
+-		var kick := move == Actor.Techniques.Move.KICK
++		var kick: = move == Actor.Techniques.Move.KICK
+ 		if kick and nearest is Patrol and player.posture == Actor.Posture.STANDING:
+ 			nearest.take_hit(damage, true, moves.STANDING_KICK_STUN)
+ 		else:
+@@ -293,9 +365,9 @@ func _melee_strike(move: Actor.Techniques.Move, direction: Vector2, reach: float
+ 		if nearest is Patrol and move == Actor.Techniques.Move.PUNCH and moves.wave_rank >= 2:
+ 			nearest.push_back(aim * moves.PUSH_DISTANCE * (2.0 if moves.swing_strong else 1.0))
+ 	elif move == Actor.Techniques.Move.KICK and not ducts.is_empty():
+-		var ray := PhysicsRayQueryParameters2D.create(origin, origin + direction * reach, 1, [player.get_rid()])
++		var ray: = PhysicsRayQueryParameters2D.create(origin, origin + direction * reach, 1, [player.get_rid()])
+ 		ray.hit_from_inside = true
+-		var hit := player.get_world_2d().direct_space_state.intersect_ray(ray)
++		var hit: = player.get_world_2d().direct_space_state.intersect_ray(ray)
+ 		if hit.get("collider") != $Floor:
+ 			return
+ 		for vent in ducts:
+@@ -304,17 +376,17 @@ func _melee_strike(move: Actor.Techniques.Move, direction: Vector2, reach: float
+ 				if vent.opened:
+ 					player.noise_made.emit(Actor.NoiseCue.VENT, vent.global_position)
+ 				perception.survey_changed.emit()
+-				var message := "你踢掉了通风口格栅" if vent.opened else "通风口 · 飞踢 %d/%d" % [vent.hits, vent.REQUIRED_KICKS]
++				var message: = "你踢掉了通风口格栅" if vent.opened else "通风口 · 飞踢 %d/%d" % [vent.hits, vent.REQUIRED_KICKS]
+ 				player.action_reported.emit(message, &"open")
+ 				break
+ 
+ func lock_visible(target: Node2D) -> bool:
+ 	return target in openables and target.allows_magic and target.has_lock and $Sight.can_see(target.handle_toward(player.global_position), false, true)
+ 
+-func _dazzle() -> void:
+-	var origin := player.global_position
+-	var hits := 0
+-	var immune := 0
++func _dazzle() -> void :
++	var origin: = player.global_position
++	var hits: = 0
++	var immune: = 0
+ 	for unit: Patrol in $PatrolEncounter.enemies:
+ 		if unit.health <= 0 or unit.is_queued_for_deletion(): continue
+ 		if unit.global_position.distance_to(origin) > DAZZLE_RADIUS: continue
+@@ -322,24 +394,24 @@ func _dazzle() -> void:
+ 		if unit.dazzle(): hits += 1
+ 		else: immune += 1
+ 	spell_fx.flash(Actor.Spell.Effect.DAZZLE, origin, DAZZLE_RADIUS)
+-	var result := "击晕 %d 个目标" % hits if hits else ""
++	var result: = "击晕 %d 个目标" % hits if hits else ""
+ 	if immune: result += (" · " if hits else "") + "%d 个目标免疫" % immune
+ 	player.report_action("耀光 · " + (result if result else "未命中"), &"info", Actor.Talents.DAZZLE)
+ 
+ func _burst_reaches(point: Vector2, target: Vector2) -> bool:
+-	return point.distance_to(target) <= BURST_RADIUS and $RoomSight.clear_between(point,target)
++	return point.distance_to(target) <= BURST_RADIUS and $RoomSight.clear_between(point, target)
+ 
+-func _burst(point: Vector2) -> void:
++func _burst(point: Vector2) -> void :
+ 	for arm in capture_arms:
+-		if _burst_reaches(point,arm.global_position): arm.take_hit(12)
++		if _burst_reaches(point, arm.global_position): arm.take_hit(12)
+ 	for unit: Patrol in $PatrolEncounter.enemies:
+-		if _burst_reaches(point,unit.global_position):
++		if _burst_reaches(point, unit.global_position):
+ 			unit.take_hit(12, false, 0.0, Patrol.HitSource.AREA)
+ 	spell_fx.flash(Actor.Spell.Effect.BURST, point, BURST_RADIUS)
+ 
+ func _held_capsule() -> ShockCapsule:
+-	var bag := player.inventory
+-	var slot := bag.selected
++	var bag: = player.inventory
++	var slot: = bag.selected
+ 	if not Actor.Inventory.is_hand(slot) or not bag.slot_enabled(slot) or bag.handle_slot == slot:
+ 		return null
+ 	return bag.item_at(slot) as ShockCapsule
+@@ -347,23 +419,23 @@ func _held_capsule() -> ShockCapsule:
+ func _throw_allowed(at: Vector2) -> bool:
+ 	if player.busy_for_action() or player.restraint_controls or player.transfer_destination >= 0 or hold_target or aimed_spell:
+ 		return false
+-	return player.global_position.distance_to(at) <= ShockCapsule.THROW_REACH[player.body.arm_grade] and $Sight.can_see(at,false,true) and $RoomSight.clear_between(player.global_position,at)
++	return player.global_position.distance_to(at) <= ShockCapsule.THROW_REACH[player.body.arm_grade] and $Sight.can_see(at, false, true) and $RoomSight.clear_between(player.global_position, at)
+ 
+-func _sync_throw_button() -> void:
++func _sync_throw_button() -> void :
+ 	throw_button.visible = $InputDevice.using_touch and _held_capsule() != null
+ 	throw_button.button_pressed = false
+ 
+-func _on_throw_toggled(active: bool) -> void:
++func _on_throw_toggled(active: bool) -> void :
+ 	if active and aimed_spell:
+ 		aimed_spell = null
+ 	_reset_preview()
+ 
+-func _reset_preview() -> void:
++func _reset_preview() -> void :
+ 	_aim_screen = Vector2.INF
+ 	_aim_finger = -1
+ 	area_aim.hide()
+ 
+-func _cancel_aim() -> void:
++func _cancel_aim() -> void :
+ 	aimed_spell = null
+ 	throw_button.button_pressed = false
+ 
+@@ -372,21 +444,21 @@ func _area_point(screen: Vector2) -> Vector2:
+ 		return Vector2.INF
+ 	return get_canvas_transform().affine_inverse() * screen
+ 
+-func _update_area_preview() -> void:
++func _update_area_preview() -> void :
+ 	if player.casting == Actor.Talents.BURST:
+ 		area_aim.present(player.global_position, player.casting_location(), 0.0, BURST_RADIUS, true, player.cast_progress)
+ 		return
+-	var burst := aimed_spell == Actor.Talents.BURST
+-	var blink := aimed_spell == Actor.Talents.BLINK
+-	var projection := aimed_spell == Actor.Talents.DECOY
++	var burst: = aimed_spell == Actor.Talents.BURST
++	var blink: = aimed_spell == Actor.Talents.BLINK
++	var projection: = aimed_spell == Actor.Talents.DECOY
+ 	var touch: bool = $InputDevice.using_touch
+-	var capsule := not aimed_spell and (not touch or throw_button.button_pressed) and _held_capsule() != null
++	var capsule: = not aimed_spell and ( not touch or throw_button.button_pressed) and _held_capsule() != null
+ 	if not (burst or blink or projection or capsule) or not is_processing_unhandled_input() or player.restraint_controls:
+ 		area_aim.hide()
+ 		return
+-	var at := _area_point(_aim_screen if touch else get_viewport().get_mouse_position())
++	var at: = _area_point(_aim_screen if touch else get_viewport().get_mouse_position())
+ 	if projection:
+-		area_aim.present(player.global_position,at,$PatrolEncounter.PLACE_RANGE,9.0,$PatrolEncounter.decoy_allowed(at))
++		area_aim.present(player.global_position, at, $PatrolEncounter.PLACE_RANGE, 9.0, $PatrolEncounter.decoy_allowed(at))
+ 	elif blink:
+ 		area_aim.present(player.global_position, at, BLINK_RADIUS, 9.0, player.blink_allowed.is_valid() and player.blink_allowed.call(at))
+ 	elif burst:
+@@ -395,8 +467,8 @@ func _update_area_preview() -> void:
+ 		var reach: float = ShockCapsule.THROW_REACH[player.body.arm_grade]
+ 		area_aim.present(player.global_position, at, reach, ShockCapsule.RADIUS, at.is_finite() and _throw_allowed(at))
+ 
+-func _finish_area_drag(event: InputEvent) -> void:
+-	var point := _area_point(event.position)
++func _finish_area_drag(event: InputEvent) -> void :
++	var point: = _area_point(event.position)
+ 	_reset_preview()
+ 	if event.canceled or not point.is_finite():
+ 		_cancel_aim()
+@@ -405,7 +477,7 @@ func _finish_area_drag(event: InputEvent) -> void:
+ 	elif aimed_spell in [Actor.Talents.BURST, Actor.Talents.BLINK, Actor.Talents.DECOY]:
+ 		_cast_at(point)
+ 
+-func _cast_at(at: Vector2) -> void:
++func _cast_at(at: Vector2) -> void :
+ 	if aimed_spell == Actor.Talents.REMOTE:
+ 		for door in openables:
+ 			if (door.contains_pointer(at) or door.points_at_handle(at)) and lock_visible(door):
+@@ -413,14 +485,14 @@ func _cast_at(at: Vector2) -> void:
+ 				aimed_spell = null
+ 				return
+ 		_blocked("请选择视野内的锁")
+-	elif aimed_spell in [Actor.Talents.BLINK,Actor.Talents.DECOY] or $Sight.view().has_point(at):
++	elif aimed_spell in [Actor.Talents.BLINK, Actor.Talents.DECOY] or $Sight.view().has_point(at):
+ 		player.cast_spell(aimed_spell, &"", null, &"", at)
+ 		aimed_spell = null
+ 	else:
+ 		_blocked("目标不在视野内")
+ 
+ func _throw_capsule(at: Vector2) -> bool:
+-	var item := _held_capsule()
++	var item: = _held_capsule()
+ 	if player.recovery_stage() < Actor.Recovery.ACTION:
+ 		return _blocked(player.recovery_block(Actor.Recovery.ACTION))
+ 	if not item or not _throw_allowed(at):
+@@ -432,18 +504,18 @@ func _throw_capsule(at: Vector2) -> bool:
+ 	_launch_capsule(player.global_position, at)
+ 	return true
+ 
+-func _launch_capsule(start: Vector2, at: Vector2, progress := 0.0) -> void:
+-	var flight := preload("res://factory/capsule_flight.gd").new()
++func _launch_capsule(start: Vector2, at: Vector2, progress: = 0.0) -> void :
++	var flight: = preload("res://factory/capsule_flight.gd").new()
+ 	add_child(flight)
+ 	flight.launch(preload("res://items/shock_capsule.tres").icon, start, at, _resolve_capsule.bind(at), progress)
+ 
+-func _resolve_capsule(at: Vector2) -> void:
+-	var count := 0
++func _resolve_capsule(at: Vector2) -> void :
++	var count: = 0
+ 	for unit: Patrol in $PatrolEncounter.enemies:
+-		if unit.global_position.distance_to(at) <= ShockCapsule.RADIUS and $RoomSight.clear_between(at,unit.global_position):
++		if unit.global_position.distance_to(at) <= ShockCapsule.RADIUS and $RoomSight.clear_between(at, unit.global_position):
+ 			if unit.health > 0: count += 1
+-			unit.take_hit(0,true,ShockCapsule.SECONDS,Patrol.HitSource.AREA)
+-	var result := "击晕 %d 个目标" % count if count else "未命中"
++			unit.take_hit(0, true, ShockCapsule.SECONDS, Patrol.HitSource.AREA)
++	var result: = "击晕 %d 个目标" % count if count else "未命中"
+ 	player.report_action("震荡弹 · " + result, &"info", preload("res://items/shock_capsule.tres"), result)
+ 
+ func spell_lock_in_reach(target: Node2D) -> bool:
+@@ -461,7 +533,7 @@ func _gripped_fixture() -> Openable:
+ func _spring_in_reach(spring: ManaSpring) -> bool:
+ 	return spring.reachable(player) and $RoomSight.sees(spring.global_position)
+ 
+-func _register_contact_sources() -> void:
++func _register_contact_sources() -> void :
+ 	for fixture in openables:
+ 		if fixture.has_handle and not fixture.round_knob:
+ 			player.corner_sources.append(fixture)
+@@ -469,23 +541,23 @@ func _register_contact_sources() -> void:
+ func _local_openables() -> Array[Openable]:
+ 	return openables
+ 
+-# Filter by position only. Preserve registration order for ties and check sight and reach live.
+-func _sync_nearby_items() -> void:
++
++func _sync_nearby_items() -> void :
+ 	if _item_area.has_point(player.global_position):
+ 		return
+-	var area := Rect2(player.global_position, Vector2.ZERO).grow(96.0)
+-	var reach := area.grow(Actor.Footprint.CONTACT_REACH)
++	var area: = Rect2(player.global_position, Vector2.ZERO).grow(96.0)
++	var reach: = area.grow(Actor.Footprint.CONTACT_REACH)
+ 	_near_pickups.clear()
+ 	for pickup in pickups:
+-		# Shelf reach is measured from the cabinet front, not the item's center.
++
+ 		if (locker and pickup == locker.shelf) or reach.has_point(pickup.global_position):
+ 			_near_pickups.append(pickup)
+-	var spring_area := area.grow(ManaSpring.REACH)
++	var spring_area: = area.grow(ManaSpring.REACH)
+ 	_near_springs.clear()
+ 	for spring: ManaSpring in mana_springs:
+ 		if spring_area.has_point(spring.global_position):
+ 			_near_springs.append(spring)
+-	# Derived stages finish placing springs after the base scene is ready.
++
+ 	if is_node_ready():
+ 		_item_area = area
+ 
+@@ -494,10 +566,10 @@ func cycle_pickup_wheel(event: InputEventMouseButton, scope: Node2D = null) -> b
+ 		return false
+ 	return cycle_pickup(-1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1, scope)
+ 
+-func cycle_pickup(step := 1, scope: Node2D = null) -> bool:
++func cycle_pickup(step: = 1, scope: Node2D = null) -> bool:
+ 	if hold_target or player.restraint_controls or player.movement_locked or aimed_spell or not is_processing_unhandled_input():
+ 		return false
+-	var current := interaction_target()
++	var current: = interaction_target()
+ 	return _cycle_target(current, step, scope)
+ 
+ func _cycle_target(current: Node2D, step: int, scope: Node2D) -> bool:
+@@ -507,12 +579,12 @@ func _cycle_target(current: Node2D, step: int, scope: Node2D) -> bool:
+ 	_chosen_pickup = pickup_choices[posmod(pickup_choices.find(current) + step, pickup_choices.size())]
+ 	return true
+ 
+-func select_pickup(pickup: Pickup) -> void:
++func select_pickup(pickup: Pickup) -> void :
+ 	interaction_target()
+ 	if pickup in pickup_choices:
+ 		_chosen_pickup = pickup
+ 
+-func interaction_target(pointer_world := Vector2.INF, precise := false) -> Node2D:
++func interaction_target(pointer_world: = Vector2.INF, precise: = false) -> Node2D:
+ 	if pointer_world == Vector2.INF:
+ 		pickup_choices.clear()
+ 	if player.locked or bed.transferring or player.posture_target >= 0:
+@@ -521,13 +593,13 @@ func interaction_target(pointer_world := Vector2.INF, precise := false) -> Node2
+ 		return null
+ 	if is_instance_valid(hold_target):
+ 		return hold_target if pointer_world == Vector2.INF or hold_target.contains_pointer(pointer_world) else null
+-	var gripped := _gripped_fixture()
++	var gripped: = _gripped_fixture()
+ 	if gripped:
+ 		return gripped
+-	# The action key stops absorption. A direct hit can switch to another action.
++
+ 	if channel and pointer_world == Vector2.INF:
+ 		return channel
+-	var nearest := _nearest_interaction(pointer_world, precise)
++	var nearest: = _nearest_interaction(pointer_world, precise)
+ 	if pointer_world == Vector2.INF:
+ 		if _chosen_pickup not in pickup_choices:
+ 			_chosen_pickup = null
+@@ -535,19 +607,19 @@ func interaction_target(pointer_world := Vector2.INF, precise := false) -> Node2
+ 			return _chosen_pickup
+ 	return nearest
+ 
+-func nearest_pickup(pointer_world: Vector2, precise: bool, remote := false) -> Pickup:
++func nearest_pickup(pointer_world: Vector2, precise: bool, remote: = false) -> Pickup:
+ 	var nearest: Pickup
+-	var distance := INF
+-	var pointing := pointer_world != Vector2.INF
+-	var origin := pointer_world if pointing else player.global_position
++	var distance: = INF
++	var pointing: = pointer_world != Vector2.INF
++	var origin: = pointer_world if pointing else player.global_position
+ 	for pickup: Pickup in (pickups if remote else _near_pickups):
+ 		if pickup is WallCrevice and pointing and not remote:
+ 			continue
+ 		if pointing and not pickup.contains_pointer(pointer_world):
+ 			continue
+-		if precise and locker and pickup == locker.shelf and not Rect2(pickup.global_position - Vector2(9,9), Vector2(18,18)).has_point(pointer_world):
++		if precise and locker and pickup == locker.shelf and not Rect2(pickup.global_position - Vector2(9, 9), Vector2(18, 18)).has_point(pointer_world):
+ 			continue
+-		var d := origin.distance_squared_to(pickup.global_position)
++		var d: = origin.distance_squared_to(pickup.global_position)
+ 		if remote:
+ 			if not pickup.item or pickup.concealed() or (pickup is GroundPickup and not pickup.settled):
+ 				continue
+@@ -555,7 +627,7 @@ func nearest_pickup(pointer_world: Vector2, precise: bool, remote := false) -> P
+ 				continue
+ 		else:
+ 			if pickup is GroundPickup:
+-				var reach := player.global_position.distance_squared_to(pickup.global_position) if pointing else d
++				var reach: = player.global_position.distance_squared_to(pickup.global_position) if pointing else d
+ 				if reach > GroundPickup.REACH ** 2 or not pickup.is_visible_in_tree() or pickup.is_queued_for_deletion():
+ 					continue
+ 			elif not pickup.item and d >= distance:
+@@ -564,30 +636,30 @@ func nearest_pickup(pointer_world: Vector2, precise: bool, remote := false) -> P
+ 				continue
+ 		if pickup.item and not pointing:
+ 			pickup_choices.append(pickup)
+-		# At the same pixel, respect the row selected in the pile.
++
+ 		if d < distance or (pointing and d == distance and pickup == _chosen_pickup):
+ 			nearest = pickup
+ 			distance = d
+ 	return nearest
+ 
+-# Stage-specific candidates share input, visibility and active interaction priority.
++
+ func _nearest_interaction(pointer_world: Vector2, precise: bool) -> Node2D:
+ 	_sync_nearby_items()
+-	var stage := player.recovery_stage()
++	var stage: = player.recovery_stage()
+ 	var nearest: Node2D = nearest_pickup(pointer_world, precise) if stage >= Actor.Recovery.ACTION else null
+-	var origin := player.global_position if pointer_world == Vector2.INF else pointer_world
+-	var distance := origin.distance_squared_to(nearest.global_position) if nearest else INF
+-	# Keep a reachable pile selectable next to an empty socket or a mana spring.
++	var origin: = player.global_position if pointer_world == Vector2.INF else pointer_world
++	var distance: = origin.distance_squared_to(nearest.global_position) if nearest else INF
++
+ 	if pointer_world == Vector2.INF and pickup_choices.size() > 1:
+ 		if nearest not in pickup_choices:
+ 			return pickup_choices[0]
+ 		return nearest
+-	# Resolve the smaller hit area first. Keep the exposed rim of the spring usable.
++
+ 	if pointer_world != Vector2.INF and nearest is GroundPickup:
+ 		return nearest
+ 	if stage < Actor.Recovery.CRAWL: return null
+ 	for spring in _near_springs:
+-		var reach := origin.distance_squared_to(spring.global_position)
++		var reach: = origin.distance_squared_to(spring.global_position)
+ 		if reach >= distance:
+ 			continue
+ 		if pointer_world != Vector2.INF and not spring.contains_pointer(pointer_world):
+@@ -603,7 +675,7 @@ func _nearest_interaction(pointer_world: Vector2, precise: bool) -> Node2D:
+ 
+ func _nearest_openable(pointer_world: Vector2, precise: bool) -> Openable:
+ 	var nearest: Openable
+-	var distance := INF
++	var distance: = INF
+ 	for fixture in _local_openables():
+ 		if pointer_world != Vector2.INF and not fixture.contains_pointer(pointer_world):
+ 			continue
+@@ -629,28 +701,28 @@ func _door_info(door: Openable) -> Array:
+ 	if door is AccessDoor:
+ 		if door.automatic_at(player.global_position):
+ 			return [door_names[door], "靠近门口，门会自动打开。", Detail.OPEN_DOOR if door.opened else Detail.DOOR, "自动门"]
+-		var hint := "进门刷卡 · 出门自动开启" if door.room_side else "需基地大门钥匙卡"
++		var hint: = "进门刷卡 · 出门自动开启" if door.room_side else "需基地大门钥匙卡"
+ 		return [door_names[door], hint, Detail.OPEN_DOOR if door.opened else Detail.DOOR, "刷卡门"]
+-	var status := "已上锁 · " if door.has_lock else ""
++	var status: = "已上锁 · " if door.has_lock else ""
+ 	if door is HingedDoor:
+ 		if door.breached: return [door_names[door], "门板已损坏", Detail.OPEN_DOOR, "转门"]
+-		var state := "已打开" if door.opened else "向走廊开 · 右侧铰链"
++		var state: = "已打开" if door.opened else "向走廊开 · 右侧铰链"
+ 		return [door_names[door], status + state, Detail.KNOB, "转门"]
+-	var i := int(door.opened)
++	var i: = int(door.opened)
+ 	return [door_names[door], status + DOOR_DETAILS[i], Detail.OPEN_DOOR if door.opened else Detail.DOOR, "推拉门"]
+ 
+-func _register_crevice(site: WallCrevice) -> void:
++func _register_crevice(site: WallCrevice) -> void :
+ 	crevices.append(site)
+ 	pickups.append(site)
+ 	site.dislodged.connect(_drop_from_crevice.bind(site))
+ 	site.contents_changed.connect(perception.item_placed.bind(site))
+ 
+-func _drop_from_crevice(item: Actor.Item, source: WallCrevice) -> void:
++func _drop_from_crevice(item: Actor.Item, source: WallCrevice) -> void :
+ 	_drop_item(item, false, source.global_position, source.inward)
+ 
+ func nearby_crevice() -> WallCrevice:
+ 	var closest: WallCrevice
+-	var best := INFO_RANGE
++	var best: = INFO_RANGE
+ 	for site in crevices:
+ 		if site.in_range(player, best) and $RoomSight.sees(site.global_position):
+ 			closest = site
+@@ -662,28 +734,28 @@ func crevice_for(subject: Variant) -> WallCrevice:
+ 		return subject
+ 	return null
+ 
+-func describe_fixture(subject: Variant, inspect_contents := true) -> Array:
++func describe_fixture(subject: Variant, inspect_contents: = true) -> Array:
+ 	if subject is StringName:
+ 		for area in perception.AREAS:
+-			if subject==area[0]:return [area[2],area[3],-1]
++			if subject == area[0]: return [area[2], area[3], -1]
+ 	if subject is WallVent:
+-		return subject.detail($Overlay/Location.input_device.using_gamepad)
++		return subject.detail($Overlay / Location.input_device.using_gamepad)
+ 	if subject is ManaSpring:
+-		return [subject.title(),"剩余魔力 %d" % ceili(subject.remaining),subject.Wisp,"","res://pixel_top/models/mana-wisp.tscn"]
++		return [subject.title(), "剩余魔力 %d" % ceili(subject.remaining), subject.Wisp, "", "res://pixel_top/models/mana-wisp.tscn"]
+ 	if subject is Rect2:
+ 		return WALL_INFO if subject in cell_walls else ["混凝土墙", WALL_INFO[1], Detail.WALL]
+ 	if subject is Patrol:
+ 		var cargo: Dictionary = perception.sensed_cargo(subject)
+ 		var art = subject.unit_portrait() if subject.iron else [Detail.DRONE, Detail.BOX, preload("res://factory/art/restraint_turret.svg")][subject.kind]
+-		return [subject.title, subject.description()+cargo.summary, art,"",{"height":subject.heights,"cargo":cargo.items}]
++		return [subject.title, subject.description() + cargo.summary, art, "", {"height": subject.heights, "cargo": cargo.items}]
+ 	if subject is AccessDoor.Reader:
+ 		if subject.get_parent().automatic_at(subject.global_position):
+ 			return ["门禁读卡器", "无需刷卡，靠近即可通行。", Detail.READER]
+-		return ["门禁读卡器", "通行凭证　%s" % subject.get_parent().get_meta(&"card_label","大门钥匙卡"), Detail.READER,"",{"height":Actor.Item.Height.HIGH,"height_label":"感应高度"}]
++		return ["门禁读卡器", "通行凭证　%s" % subject.get_parent().get_meta(&"card_label", "大门钥匙卡"), Detail.READER, "", {"height": Actor.Item.Height.HIGH, "height_label": "感应高度"}]
+ 	if subject == bed:
+-		return BED_INFO + ["",{"height":bed.CORNER_HEIGHT,"height_label":"床角高度"}]
++		return BED_INFO + ["", {"height": bed.CORNER_HEIGHT, "height_label": "床角高度"}]
+ 	if subject is WallCrevice:
+-		return ["墙面裂隙", subject.description(inspect_contents or not subject.item or perception.sensed.has(subject.item)), Detail.CREVICE,"",{"height":subject.height}]
++		return ["墙面裂隙", subject.description(inspect_contents or not subject.item or perception.sensed.has(subject.item)), Detail.CREVICE, "", {"height": subject.height}]
+ 	if locker and subject == locker:
+ 		if locker.has_lock:
+ 			return ["储物柜", "已上锁 · " + LOCKER_INFO[1], Detail.LOCKER, "转门"]
+@@ -701,7 +773,7 @@ func describe_fixture(subject: Variant, inspect_contents := true) -> Array:
+ 		return [str(subject.get_meta(&"survey_title", subject.name)), str(subject.get_meta(&"survey_description", "")), -1]
+ 	return []
+ 
+-func fixture_info(action_target: Node2D, with_install_hint := false) -> Array:
++func fixture_info(action_target: Node2D, with_install_hint: = false) -> Array:
+ 	var subject: Variant = _nearby_fixture(action_target)
+ 	if action_target is Pickup and action_target.item:
+ 		perception.observe(action_target.item)
+@@ -713,19 +785,19 @@ func fixture_info(action_target: Node2D, with_install_hint := false) -> Array:
+ 	perception.observe(subject)
+ 	if subject is Node and subject == locker and locker.opened and locker.shelf.item:
+ 		perception.observe(locker.shelf.item)
+-	var site := crevice_for(subject)
+-	var nearby := site != null and site == nearby_crevice()
+-	var info := describe_fixture(subject, nearby)
++	var site: = crevice_for(subject)
++	var nearby: = site != null and site == nearby_crevice()
++	var info: = describe_fixture(subject, nearby)
+ 	if with_install_hint and nearby and not site.item:
+ 		info[1] += "\n" + WallCrevice.install_hint(player.inventory)
+ 	return info
+ 
+ func _nearby_fixture(action_target: Node2D) -> Variant:
+-	var point := player.position
+-	if action_target is ManaSpring:return action_target
+-	if action_target is WallCrevice:return action_target
+-	var site := nearby_crevice()
+-	if site:return site
++	var point: = player.position
++	if action_target is ManaSpring: return action_target
++	if action_target is WallCrevice: return action_target
++	var site: = nearby_crevice()
++	if site: return site
+ 	if locker and (action_target == locker or action_target == locker.shelf):
+ 		return locker
+ 	for reader: AccessDoor.Reader in [exit_gate.front, exit_gate.back]:
+@@ -740,8 +812,8 @@ func _nearby_fixture(action_target: Node2D) -> Variant:
+ 			if door.panel_distance(point) <= INFO_RANGE:
+ 				return door
+ 			continue
+-		var local := door.to_local(player.global_position)
+-		var edge := Vector2(clampf(local.x, -FloorPlan.CELL * 0.5, FloorPlan.CELL * 0.5), 0)
++		var local: = door.to_local(player.global_position)
++		var edge: = Vector2(clampf(local.x, - FloorPlan.CELL * 0.5, FloorPlan.CELL * 0.5), 0)
+ 		if minf(local.distance_to(edge), player.global_position.distance_to(door.handle_toward(player.global_position))) <= INFO_RANGE:
+ 			return door
+ 	if bed.survey_bounds().grow(INFO_RANGE).has_point(point): return bed
+@@ -750,32 +822,32 @@ func _nearby_fixture(action_target: Node2D) -> Variant:
+ 			if not fixture: continue
+ 			var half: Vector2 = fixture.footprint * 0.5
+ 			var local: Vector2 = fixture.to_local(point)
+-			if local.distance_to(local.clamp(-half, half)) <= INFO_RANGE:
++			if local.distance_to(local.clamp( - half, half)) <= INFO_RANGE:
+ 				return fixture
+ 		return null
+ 	var subject: Variant = null
+-	var nearest := INFO_RANGE
++	var nearest: = INFO_RANGE
+ 	for wall in cell_walls:
+-		var dist := point.distance_to(point.clamp(wall.position, wall.end))
++		var dist: = point.distance_to(point.clamp(wall.position, wall.end))
+ 		if dist <= nearest:
+ 			nearest = dist
+ 			subject = wall
+ 	var bed_half: Vector2 = bed.footprint * 0.5
+ 	var bed_local: Vector2 = bed.to_local(player.global_position)
+-	var bed_dist := bed_local.distance_to(bed_local.clamp(-bed_half, bed_half))
++	var bed_dist: = bed_local.distance_to(bed_local.clamp( - bed_half, bed_half))
+ 	if bed_dist <= nearest:
+ 		nearest = bed_dist
+ 		subject = bed
+ 	if not locker: return subject
+ 	var locker_half: Vector2 = locker.FOOTPRINT * 0.5
+ 	var locker_local: Vector2 = locker.to_local(player.global_position)
+-	var locker_dist := minf(locker.panel_distance(player.global_position), locker_local.distance_to(locker_local.clamp(-locker_half, locker_half)))
++	var locker_dist: = minf(locker.panel_distance(player.global_position), locker_local.distance_to(locker_local.clamp( - locker_half, locker_half)))
+ 	if locker_dist <= nearest:
+ 		nearest = locker_dist
+ 		subject = locker
+ 	return subject
+ 
+-func interaction_slot(target: Node2D, nudge := false) -> int:
++func interaction_slot(target: Node2D, nudge: = false) -> int:
+ 	if not is_instance_valid(target) or target.is_queued_for_deletion():
+ 		return -1
+ 	if target is Pickup:
+@@ -798,14 +870,14 @@ func _interaction_item(target: Node2D, slot: int) -> Actor.Item:
+ func _relocates(target: Node2D, slot: int) -> bool:
+ 	return target is Pickup and target.relocates(player, slot)
+ 
+-func _hold_duration(target: Node2D, slot: int, nudge := false) -> float:
++func _hold_duration(target: Node2D, slot: int, nudge: = false) -> float:
+ 	if slot >= 0 and target is Openable and target.has_lock:
+ 		if not target.passcode.is_empty(): return 0.0
+-		var tool := player.inventory.item_at(slot)
++		var tool: = player.inventory.item_at(slot)
+ 		if not tool:
+ 			return 0.0
+-		if tool.use_method == Actor.Body.Binding.Method.PICK:return 0.25
+-		var grade := 0
++		if tool.use_method == Actor.Body.Binding.Method.PICK: return 0.25
++		var grade: = 0
+ 		if Actor.Inventory.is_hand(slot):
+ 			grade = player.body.arm_grade
+ 		elif slot == Actor.Inventory.Slot.FEET:
+@@ -815,7 +887,7 @@ func _hold_duration(target: Node2D, slot: int, nudge := false) -> float:
+ 		return HOLD_BASE * player.action_time_factor() if nudge or target is Openable or _relocates(target, slot) else 0.0
+ 	if slot < 0 or not (nudge or _relocates(target, slot) or player.difficult_interaction(slot)):
+ 		return 0.0
+-	var extra := player.body.palm_finger_count if Actor.Inventory.is_hand(slot) else player.body.forefoot_binding_count
++	var extra: = player.body.palm_finger_count if Actor.Inventory.is_hand(slot) else player.body.forefoot_binding_count
+ 	return (HOLD_BASE + extra * HOLD_PER_BINDING) * player.action_time_factor()
+ 
+ func needs_hold(target: Node2D, slot: int = interaction_slot(target)) -> bool:
+@@ -824,10 +896,10 @@ func needs_hold(target: Node2D, slot: int = interaction_slot(target)) -> bool:
+ func hold_progress() -> float:
+ 	if not is_instance_valid(hold_target):
+ 		return 0.0
+-	var duration := _hold_duration(hold_target, _hold_slot, _nudging)
++	var duration: = _hold_duration(hold_target, _hold_slot, _nudging)
+ 	return clampf(_held_seconds / duration, 0.0, 1.0) if duration > 0.0 else 1.0
+ 
+-func _stop_absorption(message := "停止吸收魔力") -> void:
++func _stop_absorption(message: = "停止吸收魔力") -> void :
+ 	if channel:
+ 		channel = null
+ 		player.report_action(message, &"info", ManaSpring.Wisp)
+@@ -840,14 +912,14 @@ func _interaction_recovery(target: Node2D) -> Actor.Recovery:
+ 	if target is ManaSpring: return Actor.Recovery.REST if channel == target else Actor.Recovery.CRAWL
+ 	return Actor.Recovery.ACTION
+ 
+-func try_interact(target: Node2D, source: StringName, nudge := false, finger := -1) -> bool:
++func try_interact(target: Node2D, source: StringName, nudge: = false, finger: = -1) -> bool:
+ 	if player.locked or player.restraint_controls or bed.transferring or player.posture_target >= 0 or _hold_slot >= 0:
+ 		if source == &"move_to_pointer": return false
+ 		return _blocked("动作进行中")
+ 	if not is_instance_valid(target):
+-		# A click on bare ground steers the player.
++
+ 		if source == &"move_to_pointer": return false
+-		var stage := player.recovery_stage()
++		var stage: = player.recovery_stage()
+ 		if stage < Actor.Recovery.ACTION: return _blocked(player.recovery_block(Actor.Recovery.CRAWL if stage == Actor.Recovery.REST else Actor.Recovery.ACTION))
+ 		return _blocked("附近没有交互目标")
+ 	player.clear_bolt_press()
+@@ -855,7 +927,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false, finger :=
+ 		if player.inventory.handle_slot >= 0: return _blocked("先松开把手")
+ 		if not spell_lock_in_reach(target): return _blocked("没有可开的锁")
+ 		return player.cast_spell(Actor.UNLOCK, &"", target) == Actor.Spell.Result.STARTED
+-	var gripped := _gripped_fixture()
++	var gripped: = _gripped_fixture()
+ 	if gripped:
+ 		if target != gripped:
+ 			return false
+@@ -864,7 +936,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false, finger :=
+ 		player.action_resolved.emit(true)
+ 		player.action_reported.emit("你松开了%s" % _handle_name(gripped), &"release")
+ 		return true
+-	var required := _interaction_recovery(target)
++	var required: = _interaction_recovery(target)
+ 	if player.recovery_stage() < required:
+ 		if source == &"move_to_pointer": return false
+ 		return _blocked(player.recovery_block(required))
+@@ -873,7 +945,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false, finger :=
+ 			return false
+ 		if channel == target:
+ 			_stop_absorption()
+-		elif player.mana_room > 0.000001:
++		elif player.mana_room > 1e-06:
+ 			player.voluntary_action.emit()
+ 			channel = target
+ 			mana_absorption_started.emit()
+@@ -882,7 +954,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false, finger :=
+ 			return _blocked("魔力已满")
+ 		player.action_resolved.emit(true)
+ 		return true
+-	var slot := interaction_slot(target, nudge)
++	var slot: = interaction_slot(target, nudge)
+ 	if slot < 0:
+ 		if target is Openable:
+ 			if target.has_lock:
+@@ -896,7 +968,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false, finger :=
+ 		return _blocked("够不到，换个位置或姿势")
+ 	_stop_absorption()
+ 	if _hold_duration(target, slot, nudge) == 0.0:
+-		var completed := _finish_interaction(target, slot, source, Vector2.ZERO, nudge)
++		var completed: = _finish_interaction(target, slot, source, Vector2.ZERO, nudge)
+ 		if completed:
+ 			player.voluntary_action.emit()
+ 		return completed
+@@ -911,7 +983,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false, finger :=
+ 	hold_notice_changed.emit(_interaction_line(target, slot, _interaction_cue(target, slot, nudge), false))
+ 	return true
+ 
+-func _cancel_hold(completed := false) -> void:
++func _cancel_hold(completed: = false) -> void :
+ 	_approach_left = 0.0
+ 	_stop_absorption()
+ 	if _hold_slot >= 0:
+@@ -927,22 +999,22 @@ func _cancel_hold(completed := false) -> void:
+ 	_held_seconds = 0.0
+ 	_mouse_drag = Vector2.ZERO
+ 
+-func _flash_vibration() -> void:
+-	var flash := ColorRect.new()
++func _flash_vibration() -> void :
++	var flash: = ColorRect.new()
+ 	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	flash.color = Color(1.0,0.26,0.57,0.25)
++	flash.color = Color(1.0, 0.26, 0.57, 0.25)
+ 	$Overlay.add_child(flash)
+ 	flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+-	var fade := flash.create_tween()
+-	fade.tween_property(flash,"modulate:a",0.0,0.32)
++	var fade: = flash.create_tween()
++	fade.tween_property(flash, "modulate:a", 0.0, 0.32)
+ 	fade.tween_callback(flash.queue_free)
+ 
+-func _interrupt_actions() -> void:
++func _interrupt_actions() -> void :
+ 	_cancel_aim()
+ 	_tap_detail = -1
+ 	_cancel_hold()
+-	var trial = $Overlay/Location/StruggleTrial
+-	var panel = $Overlay/Location/BodyInspector
++	var trial = $Overlay / Location / StruggleTrial
++	var panel = $Overlay / Location / BodyInspector
+ 	if trial.shade.visible:
+ 		trial._close()
+ 	if panel.backdrop.visible:
+@@ -950,23 +1022,23 @@ func _interrupt_actions() -> void:
+ 	elif panel.field_read:
+ 		panel._cancel_action()
+ 
+-func _advance_hold(delta: float) -> void:
+-	if (not is_instance_valid(hold_target) or bed.transferring or player.posture_target >= 0
++func _advance_hold(delta: float) -> void :
++	if ( not is_instance_valid(hold_target) or bed.transferring or player.posture_target >= 0
+ 			or player.recovery_stage() < _interaction_recovery(hold_target)
+ 			or (_hold_finger < 0 and _hold_source != &"" and not Input.is_action_pressed(_hold_source))
+ 			or interaction_slot(hold_target, _nudging) != _hold_slot
+-			or (not _nudging and _relocates(hold_target, _hold_slot) != _hold_relocates)
++			or ( not _nudging and _relocates(hold_target, _hold_slot) != _hold_relocates)
+ 			or _interaction_item(hold_target, _hold_slot) != _hold_item):
+ 		_cancel_hold()
+ 		return
+ 	_held_seconds += delta
+-	if _held_seconds + 0.000001 < _hold_duration(hold_target, _hold_slot, _nudging):
++	if _held_seconds + 1e-06 < _hold_duration(hold_target, _hold_slot, _nudging):
+ 		return
+-	var target := hold_target
+-	var slot := _hold_slot
+-	var source := _hold_source
+-	var displacement := _mouse_drag
+-	var nudge := _nudging
++	var target: = hold_target
++	var slot: = _hold_slot
++	var source: = _hold_source
++	var displacement: = _mouse_drag
++	var nudge: = _nudging
+ 	_cancel_hold(true)
+ 	if not _finish_interaction(target, slot, source, displacement, nudge):
+ 		_blocked("操作失败")
+@@ -974,18 +1046,18 @@ func _advance_hold(delta: float) -> void:
+ func _handle_name(fixture: Openable) -> String:
+ 	return "柜门把手" if fixture == locker else "门把手"
+ 
+-func _container_changed(fixture: Openable) -> void:
++func _container_changed(fixture: Openable) -> void :
+ 	if not fixture.opened: return
+-	var slow := fixture.is_gripped() and player.slow_pull()
+-	var cue := Actor.NoiseCue.CONTAINER_SMALL if slow else Actor.NoiseCue.CONTAINER
++	var slow: = fixture.is_gripped() and player.slow_pull()
++	var cue: = Actor.NoiseCue.CONTAINER_SMALL if slow else Actor.NoiseCue.CONTAINER
+ 	player.noise_made.emit(cue, fixture.handle_toward(player.global_position))
+ 
+-func _report_open(fixture: Openable) -> void:
+-	if player.being_escorted or (not fixture.opened and not fixture.is_gripped()):
++func _report_open(fixture: Openable) -> void :
++	if player.being_escorted or ( not fixture.opened and not fixture.is_gripped()):
+ 		return
+-	# Patrols and automatic readers also open doors without the player holding them.
++
+ 	var label: String = door_names.get(fixture, "柜门")
+-	var words := "%s已打开" % label
++	var words: = "%s已打开" % label
+ 	if fixture.is_gripped():
+ 		words = ("你打开了%s" if fixture.opened else "你关上了%s") % label
+ 	player.action_reported.emit(words, &"open")
+@@ -1011,7 +1083,7 @@ func _interaction_line(target: Node2D, slot: int, cue: StringName, done: bool) -
+ 			elif slot == Actor.Inventory.Slot.MOUTH: verb = "咬住"
+ 			subject = _handle_name(target)
+ 	else:
+-		var item := _interaction_item(target, slot)
++		var item: = _interaction_item(target, slot)
+ 		subject = item.inventory_label()
+ 		if cue == &"stow":
+ 			return ("你把%s放进了墙缝" if done else "你正在把%s放进墙缝") % subject
+@@ -1022,30 +1094,30 @@ func _interaction_line(target: Node2D, slot: int, cue: StringName, done: bool) -
+ 		verb = "取回" if cue == &"retrieve" else "拿起"
+ 	return ("你%s了%s" if done else "你正在尝试%s%s") % [verb, subject]
+ 
+-func _finish_interaction(target: Node2D, slot: int, source: StringName, displacement := Vector2.ZERO, nudge := false) -> bool:
+-	# Taking an item or unlocking a fixture changes the target used for the sentence.
+-	var cue := _interaction_cue(target, slot, nudge)
+-	var message := _interaction_line(target, slot, cue, true)
++func _finish_interaction(target: Node2D, slot: int, source: StringName, displacement: = Vector2.ZERO, nudge: = false) -> bool:
++
++	var cue: = _interaction_cue(target, slot, nudge)
++	var message: = _interaction_line(target, slot, cue, true)
+ 	var item: Actor.Item
+ 	if target is Pickup:
+ 		item = target.transfer_item(player, slot)
+-		# Holding and crouching suspend the normal proximity query.
+-		var advance := cue == &"take" and target == _chosen_pickup
++
++		var advance: = cue == &"take" and target == _chosen_pickup
+ 		if advance and pickup_choices.is_empty():
+ 			interaction_target()
+ 		if not target.take(player, nudge):
+ 			return false
+ 		if advance and pickup_choices.size() > 1:
+-			var row := pickup_choices.find(target)
++			var row: = pickup_choices.find(target)
+ 			if row >= 0:
+ 				_chosen_pickup = pickup_choices[row + 1 if row + 1 < pickup_choices.size() else row - 1]
+ 		if cue == &"stow" and slot == Actor.Inventory.Slot.FEET:
+ 			player.foot_item_placed.emit(item)
+ 		perception.observe(item)
+ 	elif target.has_lock:
+-		var tool:=player.inventory.item_at(slot)
+-		if tool and tool.use_method==Actor.Body.Binding.Method.PICK:
+-			begin_door_pick(target,slot)
++		var tool: = player.inventory.item_at(slot)
++		if tool and tool.use_method == Actor.Body.Binding.Method.PICK:
++			begin_door_pick(target, slot)
+ 			return true
+ 		if not _unlock_fixture(target):
+ 			return false
+@@ -1055,7 +1127,7 @@ func _finish_interaction(target: Node2D, slot: int, source: StringName, displace
+ 			return false
+ 		if source == &"move_to_pointer":
+ 			player.begin_handle_drag(target.pointer_destination, displacement, target.mouse_swivel)
+-	var voice_cue := &"take_foot" if cue == &"take" and slot == Actor.Inventory.Slot.FEET else cue
++	var voice_cue: = &"take_foot" if cue == &"take" and slot == Actor.Inventory.Slot.FEET else cue
+ 	player.report_action(message, voice_cue, item)
+ 	player.action_resolved.emit(true)
+ 	return true
+@@ -1067,47 +1139,47 @@ func _unlock_fixture(target: Openable) -> bool:
+ 	spell_fx.flash(Actor.Spell.Effect.UNLOCK, target.handle_toward(player.global_position))
+ 	return true
+ 
+-func begin_door_pick(target: Openable, slot: int, saved := {}) -> void:
++func begin_door_pick(target: Openable, slot: int, saved: = {}) -> void :
+ 	if not target.passcode.is_empty(): return
+ 	if saved.is_empty(): $PatrolEncounter.field.resist()
+-	var tool := player.inventory.item_at(slot)
+-	var message := _interaction_line(target,slot,_interaction_cue(target,slot,false),true)
++	var tool: = player.inventory.item_at(slot)
++	var message: = _interaction_line(target, slot, _interaction_cue(target, slot, false), true)
+ 	var part: StringName = Actor.INVENTORY_PROFILES[Actor.Inventory.PART_BY_SLOT[slot]]
+-	var trial = PickTrial.begin(player,target,player.tool_time_factor(tool),func(result:int):
+-		if not is_instance_valid(target) or player.inventory.item_at(slot)!=tool or interaction_slot(target)!=slot:return
+-		if result==PickTrial.Result.CANCEL:
++	var trial = PickTrial.begin(player, target, player.tool_time_factor(tool), func(result: int):
++		if not is_instance_valid(target) or player.inventory.item_at(slot) != tool or interaction_slot(target) != slot: return
++		if result == PickTrial.Result.CANCEL:
+ 			player.action_reported.emit("取消开锁", &"info")
+ 			return
+-		if result==PickTrial.Result.OPEN and not _unlock_fixture(target):return
++		if result == PickTrial.Result.OPEN and not _unlock_fixture(target): return
+ 		player.inventory.use_held(slot)
+-		player.report_action(message if result==PickTrial.Result.OPEN else "开锁失败", &"unlock" if result==PickTrial.Result.OPEN else &"blocked", tool)
+-		player.action_resolved.emit(result==PickTrial.Result.OPEN), part, saved, 3 if target in door_names or target.is_mechanical_safe else 0)
++		player.report_action(message if result == PickTrial.Result.OPEN else "开锁失败", &"unlock" if result == PickTrial.Result.OPEN else &"blocked", tool)
++		player.action_resolved.emit(result == PickTrial.Result.OPEN), part, saved, 3 if target in door_names or target.is_mechanical_safe else 0)
+ 	trial.door_index = openables.find(target)
+ 	trial.tool_slot = slot
+ 
+-func _drop_item(item: Actor.Item, at_side: bool, wall_point := Vector2.INF, inward := Vector2.ZERO, scatter := false) -> void:
+-	var ground := GroundPickup.new()
++func _drop_item(item: Actor.Item, at_side: bool, wall_point: = Vector2.INF, inward: = Vector2.ZERO, scatter: = false) -> void :
++	var ground: = GroundPickup.new()
+ 	$GroundItems.add_child(ground)
+ 	ground.drop_from(player, item, at_side, wall_point, inward, scatter)
+ 	_register_ground(ground)
+ 
+-func _register_ground(ground: GroundPickup) -> void:
++func _register_ground(ground: GroundPickup) -> void :
+ 	pickups.append(ground)
+ 	ground.tree_exiting.connect(_remove_ground.bind(ground), CONNECT_ONE_SHOT)
+-	# Append in registration order. Airborne drops already fail the live reach check.
++
+ 	if _item_area.has_area() and _item_area.grow(GroundPickup.REACH).has_point(ground.global_position):
+ 		_near_pickups.append(ground)
+ 	if not ground.settled:
+ 		ground.landed.connect(_ground_landed.bind(ground), CONNECT_ONE_SHOT)
+ 	perception.item_placed(ground)
+ 
+-func _ground_landed(ground: GroundPickup) -> void:
+-	# A throw from outside can enter the cached area ahead of a newer drop.
++func _ground_landed(ground: GroundPickup) -> void :
++
+ 	if _item_area.grow(GroundPickup.REACH).has_point(ground.global_position) and ground not in _near_pickups:
+ 		_item_area = Rect2()
+ 	perception.item_placed(ground)
+ 
+-func _remove_ground(ground: GroundPickup) -> void:
++func _remove_ground(ground: GroundPickup) -> void :
+ 	pickups.erase(ground)
+ 	_near_pickups.erase(ground)
+ 	pickup_choices.erase(ground)
+@@ -1115,12 +1187,12 @@ func _remove_ground(ground: GroundPickup) -> void:
+ 		_chosen_pickup = null
+ 
+ func _motion_fixtures(motion: Vector2) -> Array[Openable]:
+-	# A long displacement may cross the entire local contact band.
++
+ 	return _local_openables() if motion.length_squared() <= Openable.HAND_REACH ** 2 else openables
+ 
+-func _push_doors(motion: Vector2) -> void:
++func _push_doors(motion: Vector2) -> void :
+ 	for fixture in _motion_fixtures(motion):
+-		# Searchable cabinets only move by their handles.
++
+ 		if fixture == locker or door_names.has(fixture):
+ 			fixture.push_if_contact(motion, player)
+ 
+@@ -1134,7 +1206,7 @@ func _motion_factor(motion: Vector2) -> float:
+ 			return DOOR_SPEED_FACTOR
+ 	return 1.0
+ 
+-func set_field_input_enabled(enabled: bool) -> void:
++func set_field_input_enabled(enabled: bool) -> void :
+ 	set_process_input(enabled)
+ 	set_process_unhandled_input(enabled)
+ 	if not enabled:
+@@ -1144,7 +1216,7 @@ func set_field_input_enabled(enabled: bool) -> void:
+ 		_tap_detail = -1
+ 		_cancel_hold()
+ 
+-func _notification(what: int) -> void:
++func _notification(what: int) -> void :
+ 	if what == NOTIFICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+ 		_approach_left = 0.0
+ 		_tap_detail = -1
+@@ -1152,7 +1224,7 @@ func _notification(what: int) -> void:
+ 		if _hold_finger >= 0 or not (player and player.menu_paused):
+ 			_cancel_hold()
+ 
+-func _input(event: InputEvent) -> void:
++func _input(event: InputEvent) -> void :
+ 	if _approach_left > 0.0:
+ 		if event.is_action_released("interact"):
+ 			_approach_left = 0.0
+@@ -1185,9 +1257,9 @@ func _input(event: InputEvent) -> void:
+ 			return
+ 	if event.device == InputEvent.DEVICE_ID_EMULATION and walk_stick.contacts.has(-1):
+ 		if event is InputEventMouseMotion:
+-			walk_stick.drag(-1,event.position)
++			walk_stick.drag(-1, event.position)
+ 		elif event is InputEventMouseButton and not event.pressed:
+-			walk_stick.end(-1,event.canceled)
++			walk_stick.end(-1, event.canceled)
+ 	if event.is_action_released("cast_bolt"):
+ 		player.release_bolt(&"cast_bolt")
+ 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and not event.pressed:
+@@ -1198,7 +1270,7 @@ func _input(event: InputEvent) -> void:
+ 		return
+ 	if _tap_detail >= 0 and event is InputEventMouse:
+ 		var distance: float = event.position.distance_to(_tap_screen)
+-		var dragged := distance >= TouchSticks.MOVE_ENGAGE if event.device == InputEvent.DEVICE_ID_EMULATION else distance >= POINTER_DRAG_PIXELS
++		var dragged: = distance >= TouchSticks.MOVE_ENGAGE if event.device == InputEvent.DEVICE_ID_EMULATION else distance >= POINTER_DRAG_PIXELS
+ 		if event is InputEventMouseButton and event.is_action_released("move_to_pointer"):
+ 			var released_at: Vector2 = get_canvas_transform().affine_inverse() * event.position
+ 			var moving_target: bool = perception.findings[_tap_detail].key is Patrol
+@@ -1211,10 +1283,10 @@ func _input(event: InputEvent) -> void:
+ 	if _hold_finger < 0 and _hold_source != &"" and event.is_action_released(_hold_source):
+ 		_cancel_hold()
+ 	elif _hold_source == &"move_to_pointer" and hold_target is Openable and event is InputEventMouseMotion:
+-		var inverse := get_canvas_transform().affine_inverse()
++		var inverse: = get_canvas_transform().affine_inverse()
+ 		_mouse_drag += inverse * event.relative - inverse.origin
+ 
+-func _unhandled_input(event: InputEvent) -> void:
++func _unhandled_input(event: InputEvent) -> void :
+ 	var right_click: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed
+ 	if aimed_spell and (event.is_action_pressed("ui_cancel") or right_click):
+ 		player.action_reported.emit("取消施放%s" % aimed_spell.resource_name, &"info")
+@@ -1225,7 +1297,7 @@ func _unhandled_input(event: InputEvent) -> void:
+ 	if (event is InputEventMouse or extra) and not Playfield.rect(get_viewport_rect().size).has_point(event.position):
+ 		return
+ 	if extra or (event is InputEventMouseButton and event.is_action_pressed("move_to_pointer")):
+-		var aiming := _aim_screen.is_finite()
++		var aiming: = _aim_screen.is_finite()
+ 		if not aiming and (extra or event.device == InputEvent.DEVICE_ID_EMULATION) and (throw_button.button_pressed or aimed_spell in [Actor.Talents.BURST, Actor.Talents.BLINK, Actor.Talents.DECOY]):
+ 			_aim_finger = event.index if extra else -1
+ 			_aim_screen = event.position
+@@ -1273,7 +1345,7 @@ func _unhandled_input(event: InputEvent) -> void:
+ 		else:
+ 			player.action_resolved.emit(false)
+ 	elif event.is_action_pressed("interact"):
+-		var target := interaction_target()
++		var target: = interaction_target()
+ 		if not target and _can_approach() and _moving_to_interact():
+ 			player.clear_bolt_press()
+ 			_approach_left = INTERACT_WINDOW + player.approach_delay()
+@@ -1283,8 +1355,8 @@ func _unhandled_input(event: InputEvent) -> void:
+ 		else:
+ 			player.action_resolved.emit(false)
+ 	elif event is InputEventMouseButton and event.is_action_pressed("move_to_pointer"):
+-		var held := _gripped_fixture()
+-		# A new finger starts a stick stroke. Only the HUD release button drops a touch grip.
++		var held: = _gripped_fixture()
++
+ 		if held and event.device == InputEvent.DEVICE_ID_EMULATION:
+ 			_begin_steering(event)
+ 			get_viewport().set_input_as_handled()
+@@ -1292,7 +1364,7 @@ func _unhandled_input(event: InputEvent) -> void:
+ 		if held and try_interact(held, &"move_to_pointer"):
+ 			get_viewport().set_input_as_handled()
+ 			return
+-		if $Overlay/Location/InventoryBar.drag_world_item(event.position):
++		if $Overlay / Location / InventoryBar.drag_world_item(event.position):
+ 			get_viewport().set_input_as_handled()
+ 			return
+ 		var tag: int = perception.tag_at(event.position)
+@@ -1309,21 +1381,22 @@ func _unhandled_input(event: InputEvent) -> void:
+ 			_tap_screen = event.position
+ 			_tap_time = 0.0
+ 			if event.device == InputEvent.DEVICE_ID_EMULATION:
+-				walk_stick.begin(-1,event.position)
++				walk_stick.begin(-1, event.position)
+ 		else:
+ 			_begin_steering(event)
+ 		get_viewport().set_input_as_handled()
+ 
+-func _begin_steering(event: InputEvent) -> void:
++func _begin_steering(event: InputEvent) -> void :
+ 	if event is InputEventScreenTouch:
+ 		walk_stick.touch(event)
+ 	elif event.device == InputEvent.DEVICE_ID_EMULATION:
+-		walk_stick.begin(-1,event.position)
++		walk_stick.begin(-1, event.position)
+ 	else:
+ 		player.pointer_steering = true
+ 
+-func _physics_process(delta: float) -> void:
++func _physics_process(delta: float) -> void :
+ 	run_seconds += delta
++	_advance_auto_face()
+ 	_update_area_preview()
+ 	exit_gate.advance(delta, player)
+ 	if _approach_left > 0.0:
+@@ -1333,8 +1406,8 @@ func _physics_process(delta: float) -> void:
+ 			_stop_absorption()
+ 		else:
+ 			channel.absorb(player, delta)
+-			if channel.remaining == 0.0 or player.mana_room <= 0.000001:
+-				_stop_absorption("魔力已满" if player.mana_room <= 0.000001 else "已吸完这里的魔力")
++			if channel.remaining == 0.0 or player.mana_room <= 1e-06:
++				_stop_absorption("魔力已满" if player.mana_room <= 1e-06 else "已吸完这里的魔力")
+ 	if _tap_detail >= 0:
+ 		_tap_time += delta
+ 		if _tap_time >= POINTER_HOLD_TIME and walk_stick.contacts.is_empty():
+@@ -1348,16 +1421,16 @@ func _physics_process(delta: float) -> void:
+ 	create_tween().set_trans(Tween.TRANS_SINE).tween_property(camera, "offset", Vector2.ZERO, 0.45)
+ 
+ func _moving_to_interact() -> bool:
+-	# Intent arrives before velocity on the first tick, and while turning in place.
+-	return player.step.active or not player.velocity.is_zero_approx() or player.pointer_steering \
+-			or not player.movement_keys().is_zero_approx() or not player.movement_stick(true).is_zero_approx()
++
++	return player.step.active or not player.velocity.is_zero_approx() or player.pointer_steering\
++	or not player.movement_keys().is_zero_approx() or not player.movement_stick(true).is_zero_approx()
+ 
+ func _can_approach() -> bool:
+ 	return not (player.locked or player.restraint_controls or player.posture_target >= 0 or bed.transferring
+-			or hold_target or aimed_spell or player.transfer_destination >= 0)
++		or hold_target or aimed_spell or player.transfer_destination >= 0)
++
++func _advance_approach(delta: float) -> void :
+ 
+-func _advance_approach(delta: float) -> void:
+-	# Only the initial empty reach can wait. Never retry a failed interaction.
+ 	if not Input.is_action_pressed("interact") or not _can_approach():
+ 		_approach_left = 0.0
+ 		return
+@@ -1368,7 +1441,7 @@ func _advance_approach(delta: float) -> void:
+ 		if player.step.active:
+ 			_approach_left = INTERACT_WINDOW
+ 	_approach_left -= delta
+-	var target := interaction_target()
++	var target: = interaction_target()
+ 	if not target and _approach_left > 0.0: return
+ 	_approach_left = 0.0
+ 	if not try_interact(target, &"interact"):
+diff --git a/factory/title_screen.gd b/factory/title_screen.gd
+index 9a388b3..df92136 100644
+--- a/factory/title_screen.gd
++++ b/factory/title_screen.gd
+@@ -1,66 +1,65 @@
+ extends Control
+ 
+-const Terms := preload("res://factory/terms.gd")
+-const Presets := preload("res://factory/terms_presets.gd")
+-
+-const Night := preload("res://factory/night_ui.gd")
+-const Medals := preload("res://factory/medal_menu.gd")
+-var medal_score := 0
+-var medal_hard := false
+-var medal_aura := Medals.Art.new()
++const Terms: = preload("res://factory/terms.gd")
++const Presets: = preload("res://factory/terms_presets.gd")
++
++const Night: = preload("res://factory/night_ui.gd")
++const Medals: = preload("res://factory/medal_menu.gd")
++var medal_score: = 0
++var medal_hard: = false
++var medal_aura: = Medals.Art.new()
+ var medal_profile: Build.Progress
+-const BuildMode := preload("res://factory/build_mode.gd")
+-
+-const Archive := preload("res://factory/archive_menu.gd")
+-const Build := preload("res://player/talent_build.gd")
+-const GuidePath := "res://factory/field_guide.gd"
+-const DebugScene := "res://pixel_top/debug_factory.tscn"
+-const Portrait := preload("res://factory/art/title_character.png")
+-const Matte := preload("res://factory/title_character.gdshader")
+-var character := Sprite2D.new()
+-var hardcore := CheckButton.new()
+-const AudioMenu := preload("res://factory/audio_menu.gd")
+-const DeviceMenu := preload("res://factory/device/device_menu.gd")
+-const DisplayOptions := preload("res://factory/display_options.gd")
+-const Device := preload("res://factory/input_device.gd")
+-const Finish := preload("res://factory/interface_finish.gd")
+-const NightSky := preload("res://factory/art/title_sky.svg")
+-var draft := {}
+-var presets := Presets.new()
+-var opening_seed := randi()
+-var initial := SpinBox.new()
+-const Strip := preload("res://factory/shift_strip.gd")
+-const CoverSize := Vector2(1440, 900)
+-const SettingsY := 650
+-const LinksY := 530
+-const Credits := [
+-	["@haimian667", "海绵布丁版小人、白布口塞、郊狼配对"],
+-	["@qiaolin523", "英日翻译、术语表与本地化插件"],
+-	["@JunnyHUI", "Windows 便携存档、地图标记、屏幕水痕"],
+-	["@xinghuozhong", "K9 收押模组"],
+-	["@Mitki-code", "郊狼与负鼠设备联动"],
+-	["@slimelu", "反馈结算、存读档和巡逻问题，提出资源优化建议"],
+-	["@XyTT2N2bTc", "修复口部状态、安检与呼吸法，反馈简介乱码"],
++const BuildMode: = preload("res://factory/build_mode.gd")
++
++const Archive: = preload("res://factory/archive_menu.gd")
++const Build: = preload("res://player/talent_build.gd")
++const GuidePath: = "res://factory/field_guide.gd"
++const DebugScene: = "res://pixel_top/debug_factory.tscn"
++const Portrait: = preload("res://factory/art/title_character.png")
++const Matte: = preload("res://factory/title_character.gdshader")
++var character: = Sprite2D.new()
++var hardcore: = CheckButton.new()
++const AudioMenu: = preload("res://factory/audio_menu.gd")
++const DisplayOptions: = preload("res://factory/display_options.gd")
++const Device: = preload("res://factory/input_device.gd")
++const Finish: = preload("res://factory/interface_finish.gd")
++const NightSky: = preload("res://factory/art/title_sky.svg")
++var draft: = {}
++var presets: = Presets.new()
++var opening_seed: = randi()
++var initial: = SpinBox.new()
++const Strip: = preload("res://factory/shift_strip.gd")
++const CoverSize: = Vector2(1440, 900)
++const SettingsY: = 650
++const LinksY: = 530
++const Credits: = [
++	["@haimian667", "海绵布丁版小人、白布口塞、郊狼配对"], 
++	["@qiaolin523", "英日翻译、术语表与本地化插件"], 
++	["@JunnyHUI", "Windows 便携存档、地图标记、屏幕水痕"], 
++	["@xinghuozhong", "K9 收押模组"], 
++	["@Mitki-code", "郊狼与负鼠设备联动"], 
++	["@slimelu", "反馈结算、存读档和巡逻问题，提出资源优化建议"], 
++	["@XyTT2N2bTc", "修复口部状态、安检与呼吸法，反馈简介乱码"], 
+ ]
+-var credits_view := ColorRect.new()
+-var more := Button.new()
+-var alert_button := Button.new()
+-var back_button := Button.new()
++var credits_view: = ColorRect.new()
++var more: = Button.new()
++var alert_button: = Button.new()
++var back_button: = Button.new()
+ var alert_controls: Array[Control] = []
+ var utility_controls: Array[Control] = []
+ 
+-@onready var start_button: Button = $Menu/Actions/Start
+-@onready var debug_button: Button = $Menu/Actions/Debug
+-@onready var abilities: Button = $Menu/Actions/Abilities
+-@onready var exit_button: Button = $Menu/Exit
++@onready var start_button: Button = $Menu / Actions / Start
++@onready var debug_button: Button = $Menu / Actions / Debug
++@onready var abilities: Button = $Menu / Actions / Abilities
++@onready var exit_button: Button = $Menu / Exit
+ 
+-const Loot := preload("res://factory_loot.gd")
+-const Alert := preload("res://factory/alert_rules.gd")
++const Loot: = preload("res://factory_loot.gd")
++const Alert: = preload("res://factory/alert_rules.gd")
+ 
+-func _ready() -> void:
++func _ready() -> void :
+ 	Terms.install()
+ 	AudioMenu.Mix.route(&"Master")
+-	get_window().title = "魔法少女又白给了 · " + $Menu/Location.text
++	get_window().title = "魔法少女又白给了 · " + $Menu / Location.text
+ 	character.texture = Portrait
+ 	character.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+ 	character.flip_h = true
+@@ -72,113 +71,110 @@ func _ready() -> void:
+ 	_layout_cover()
+ 	$Menu.draw.connect(_draw_menu)
+ 	_add_comet()
+-	var resolution := DisplayOptions.new()
++	var resolution: = DisplayOptions.new()
+ 	resolution.position = Vector2(76, SettingsY)
+ 	resolution.size = Vector2(240, 50)
+-	resolution.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
+-	resolution.add_theme_color_override("font_color",Finish.Quiet)
+-	resolution.add_theme_stylebox_override("normal",Finish.box(Color("#161d34"),Color("#444966"),12,4,5))
+-	resolution.add_theme_stylebox_override("hover",Finish.box(Finish.Plate,Finish.Highlight,12,4,5))
++	resolution.add_theme_font_override("font", $Menu / Location.get_theme_font("font"))
++	resolution.add_theme_color_override("font_color", Finish.Quiet)
++	resolution.add_theme_stylebox_override("normal", Finish.box(Color("#161d34"), Color("#444966"), 12, 4, 5))
++	resolution.add_theme_stylebox_override("hover", Finish.box(Finish.Plate, Finish.Highlight, 12, 4, 5))
+ 	$Menu.add_child(resolution)
+ 	if OS.has_feature("android"):
+ 		_add_compat_switch()
+-	var switch := preload("res://factory/marker_switch.gd").new()
+-	var profile := Build.Progress.new()
++	var switch: = preload("res://factory/marker_switch.gd").new()
++	var profile: = Build.Progress.new()
+ 	switch.wears_hat = profile.wears_santa_hat
+ 	_add_profile_switch(profile)
+ 	_add_medal(profile)
+-	switch.position = Vector2(326,SettingsY)
+-	switch.size = Vector2(146,50)
+-	switch.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
++	switch.position = Vector2(326, SettingsY)
++	switch.size = Vector2(146, 50)
++	switch.add_theme_font_override("font", $Menu / Location.get_theme_font("font"))
+ 	$Menu.add_child(switch)
+ 	_add_fabric_switch()
+-	var pairing := _appearance_button("DevicePair",128)
+-	DeviceMenu.bind_entry(pairing)
+-	pairing.pressed.connect(_open_pairing.bind(pairing))
+ 
+-	var load_button := Button.new()
++	var load_button: = Button.new()
+ 	load_button.name = "Load"
+ 	load_button.text = "读档"
+-	load_button.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
++	load_button.add_theme_font_override("font", $Menu / Location.get_theme_font("font"))
+ 	load_button.pressed.connect(_open_saves)
+ 	$Menu.add_child(load_button)
+-	var row := HBoxContainer.new()
+-	row.position = Vector2(92,676)
++	var row: = HBoxContainer.new()
++	row.position = Vector2(92, 676)
+ 	row.size.x = 596
+-	row.add_theme_constant_override("separation",16)
++	row.add_theme_constant_override("separation", 16)
+ 	$Menu.add_child(row)
+-	var caption := Label.new()
++	var caption: = Label.new()
+ 	caption.text = "初始警戒"
+-	var number := initial
++	var number: = initial
+ 	number.step = 10
+ 	number.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+ 	number.custom_minimum_size.x = 86
+-	var field := number.get_line_edit()
++	var field: = number.get_line_edit()
+ 	field.alignment = HORIZONTAL_ALIGNMENT_CENTER
+-	field.add_theme_stylebox_override("normal",Finish.box(Color("#12172e"),Color("#5b617f"),4,4,5))
+-	field.add_theme_font_size_override("font_size",19)
+-	field.add_theme_color_override("font_color",Finish.Paper)
++	field.add_theme_stylebox_override("normal", Finish.box(Color("#12172e"), Color("#5b617f"), 4, 4, 5))
++	field.add_theme_font_size_override("font_size", 19)
++	field.add_theme_color_override("font_color", Finish.Paper)
+ 	number.max_value = 100
+-	var level := Label.new()
+-	for control in [caption,number,level]:
+-		control.add_theme_font_size_override("font_size",20)
+-		control.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
++	var level: = Label.new()
++	for control in [caption, number, level]:
++		control.add_theme_font_size_override("font_size", 20)
++		control.add_theme_font_override("font", $Menu / Location.get_theme_font("font"))
+ 		row.add_child(control)
+-	var bonus := Label.new()
++	var bonus: = Label.new()
+ 	bonus.name = "MediaBonus"
+-	bonus.position = Vector2(92,721)
+-	bonus.add_theme_font_size_override("font_size",16)
+-	bonus.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
++	bonus.position = Vector2(92, 721)
++	bonus.add_theme_font_size_override("font_size", 16)
++	bonus.add_theme_font_override("font", $Menu / Location.get_theme_font("font"))
+ 	$Menu.add_child(bonus)
+ 	Alert.hardcore_requested = false
+ 	hardcore.name = "Hardcore"
+ 	hardcore.text = "硬核模式"
+-	hardcore.position = Vector2(86,759)
+-	hardcore.size = Vector2(154,40)
+-	hardcore.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
+-	hardcore.add_theme_font_size_override("font_size",19)
+-	hardcore.add_theme_color_override("font_color",Finish.Print)
+-	hardcore.add_theme_color_override("font_pressed_color",Finish.Gold)
+-	hardcore.add_theme_color_override("font_disabled_color",Finish.Quiet)
++	hardcore.position = Vector2(86, 759)
++	hardcore.size = Vector2(154, 40)
++	hardcore.add_theme_font_override("font", $Menu / Location.get_theme_font("font"))
++	hardcore.add_theme_font_size_override("font_size", 19)
++	hardcore.add_theme_color_override("font_color", Finish.Print)
++	hardcore.add_theme_color_override("font_pressed_color", Finish.Gold)
++	hardcore.add_theme_color_override("font_disabled_color", Finish.Quiet)
+ 	hardcore.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+ 	Device.bind_menu_accept(hardcore)
+ 	$Menu.add_child(hardcore)
+-	var rule := Finish.label("",16,Finish.Quiet)
+-	rule.position = Vector2(maxf(263, hardcore.position.x + hardcore.size.x + 14),759)
+-	hardcore.resized.connect(func(): rule.position.x = maxf(263, hardcore.position.x + hardcore.size.x + 14))
+-	rule.size = Vector2(435,40)
++	var rule: = Finish.label("", 16, Finish.Quiet)
++	rule.position = Vector2(maxf(263, hardcore.position.x + hardcore.size.x + 14), 759)
++	hardcore.resized.connect( func(): rule.position.x = maxf(263, hardcore.position.x + hardcore.size.x + 14))
++	rule.size = Vector2(435, 40)
+ 	rule.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+-	rule.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
++	rule.add_theme_font_override("font", $Menu / Location.get_theme_font("font"))
+ 	$Menu.add_child(rule)
+-	alert_controls = [row,bonus,hardcore,rule]
+-	hardcore.toggled.connect(func(enabled: bool):
++	alert_controls = [row, bonus, hardcore, rule]
++	hardcore.toggled.connect( func(enabled: bool):
+ 		_refresh_alert()
+-		rule.add_theme_color_override("font_color",Finish.Gold if enabled else Finish.Quiet)
++		rule.add_theme_color_override("font_color", Finish.Gold if enabled else Finish.Quiet)
+ 	)
+-	number.value_changed.connect(func(amount:float):
++	number.value_changed.connect( func(amount: float):
+ 		Alert.initial = int(amount)
+-		var tier := Alert.tier_for(Alert.initial)
++		var tier: = Alert.tier_for(Alert.initial)
+ 		hardcore.disabled = tier < 2
+ 		if hardcore.disabled: hardcore.button_pressed = false
+ 		rule.text = "初始警戒达到 40 可开启" if hardcore.disabled else "无法存档　·　危险值 +40"
+ 		hardcore.accessibility_description = rule.text
+ 		_refresh_bonus()
+ 		_refresh_alert()
+-		bonus.add_theme_color_override("font_color",Finish.Gold if amount > 0 else Finish.Quiet)
++		bonus.add_theme_color_override("font_color", Finish.Gold if amount > 0 else Finish.Quiet)
+ 		level.text = Alert.NAMES[tier]
+-		level.add_theme_color_override("font_color",Strip.Tones[tier])
++		level.add_theme_color_override("font_color", Strip.Tones[tier])
+ 	)
+-	var last: Dictionary = presets.entries.get(Presets.LAST,{})
+-	draft = last.get("selected",{}).duplicate()
+-	number.set_value_no_signal(last.get("alert",0))
++	var last: Dictionary = presets.entries.get(Presets.LAST, {})
++	draft = last.get("selected", {}).duplicate()
++	number.set_value_no_signal(last.get("alert", 0))
+ 	number.value_changed.emit(number.value)
+-	hardcore.button_pressed = last.get("hardcore",false)
++	hardcore.button_pressed = last.get("hardcore", false)
+ 
+-	start_button.get_node("Arrow").add_theme_color_override("font_color",Finish.Ink)
++	start_button.get_node("Arrow").add_theme_color_override("font_color", Finish.Ink)
+ 	_style_button(start_button, true)
+-	load_button.size = Vector2(126,72)
++	load_button.size = Vector2(126, 72)
+ 	if BuildMode.allows_tools():
+-		debug_button.position.y = SettingsY - $Menu/Actions.position.y
++		debug_button.position.y = SettingsY - $Menu / Actions.position.y
+ 		_style_button(debug_button, false)
+ 		debug_button.add_theme_color_override("font_color", Finish.Quiet)
+ 		debug_button.pressed.connect(_launch.bind(DebugScene))
+@@ -186,78 +182,78 @@ func _ready() -> void:
+ 		debug_button.free()
+ 		debug_button = null
+ 	exit_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+-	load_button.position = $Menu/Actions.position + Vector2(0,96)
++	load_button.position = $Menu / Actions.position + Vector2(0, 96)
+ 	_style_button(load_button, false)
+-	load_button.draw.connect(func(): preload("res://factory/save_menu.gd").draw_tray(load_button,Vector2(28,36),false))
++	load_button.draw.connect( func(): preload("res://factory/save_menu.gd").draw_tray(load_button, Vector2(28, 36), false))
+ 	_style_button(abilities, false)
+-	abilities.draw.connect(func():
+-		var center := Vector2(26,36)
+-		abilities.draw_arc(center,13,0,TAU,36,Finish.Highlight,1.4,true)
+-		Finish.spark(abilities,center,10,Night.Gold)
+-		Finish.spark(abilities,center+Vector2(10,-10),4,Finish.Paper)
++	abilities.draw.connect( func():
++		var center: = Vector2(26, 36)
++		abilities.draw_arc(center, 13, 0, TAU, 36, Finish.Highlight, 1.4, true)
++		Finish.spark(abilities, center, 10, Night.Gold)
++		Finish.spark(abilities, center + Vector2(10, -10), 4, Finish.Paper)
+ 	)
+ 	exit_button.tooltip_text = exit_button.text
+ 	exit_button.accessibility_name = exit_button.text
+ 	exit_button.text = ""
+-	exit_button.size = Vector2(54,50)
+-	_style_button(exit_button,false)
+-	exit_button.draw.connect(func():
+-		var c := exit_button.size*.5
+-		var ink := Color("#ffb7c7") if exit_button.is_hovered() else Finish.Quiet
+-		exit_button.draw_arc(c,11,-1,PI+1,36,ink,2,true)
+-		exit_button.draw_line(c+Vector2(0,-14),c,ink,2,true)
++	exit_button.size = Vector2(54, 50)
++	_style_button(exit_button, false)
++	exit_button.draw.connect( func():
++		var c: = exit_button.size * 0.5
++		var ink: = Color("#ffb7c7") if exit_button.is_hovered() else Finish.Quiet
++		exit_button.draw_arc(c, 11, -1, PI + 1, 36, ink, 2, true)
++		exit_button.draw_line(c + Vector2(0, -14), c, ink, 2, true)
+ 	)
+-	var audio := Button.new()
++	var audio: = Button.new()
+ 	audio.name = "Audio"
+ 	audio.tooltip_text = "音量、按键与画面设置"
+ 	audio.accessibility_name = audio.tooltip_text
+-	audio.position = Vector2(556,LinksY)
+-	audio.size = Vector2(148,56)
++	audio.position = Vector2(556, LinksY)
++	audio.size = Vector2(148, 56)
+ 	audio.text = "设置"
+ 	audio.alignment = HORIZONTAL_ALIGNMENT_CENTER
+-	audio.add_theme_font_override("font", $Menu/Location.get_theme_font("font"))
++	audio.add_theme_font_override("font", $Menu / Location.get_theme_font("font"))
+ 	audio.add_theme_font_size_override("font_size", 22)
+ 	_style_button(audio, false)
+ 	$Menu.add_child(audio)
+-	audio.draw.connect(func(): AudioMenu.settings_icon(audio, Vector2(27,28), Finish.Highlight))
++	audio.draw.connect( func(): AudioMenu.settings_icon(audio, Vector2(27, 28), Finish.Highlight))
+ 	audio.pressed.connect(_open_audio.bind(audio))
+ 	_guide_link("图鉴", 236, false)
+ 	_guide_link("帮助", 396, true)
+ 	for i in 2:
+-		var link := Button.new()
+-		link.name = "Warehouse" if i==0 else "StarPool"
+-		link.position = Vector2(384,572) if i else Vector2(76,LinksY)
+-		link.size = Vector2(174,72) if i else Vector2(148,56)
+-		link.text = "仓库" if i==0 else "星轨抽取"
+-		link.icon = preload("res://factory/art/warehouse.svg") if i==0 else Archive.Stage.Tape
++		var link: = Button.new()
++		link.name = "Warehouse" if i == 0 else "StarPool"
++		link.position = Vector2(384, 572) if i else Vector2(76, LinksY)
++		link.size = Vector2(174, 72) if i else Vector2(148, 56)
++		link.text = "仓库" if i == 0 else "星轨抽取"
++		link.icon = preload("res://factory/art/warehouse.svg") if i == 0 else Archive.Stage.Tape
+ 		link.expand_icon = true
+-		link.add_theme_constant_override("icon_max_width",31)
+-		link.add_theme_constant_override("h_separation",7)
+-		link.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
+-		link.add_theme_font_size_override("font_size",20)
+-		_style_button(link,false)
+-		if i: link.add_theme_color_override("font_color",Finish.Gold)
+-		link.pressed.connect(_archive.bind(i,link))
++		link.add_theme_constant_override("icon_max_width", 31)
++		link.add_theme_constant_override("h_separation", 7)
++		link.add_theme_font_override("font", $Menu / Location.get_theme_font("font"))
++		link.add_theme_font_size_override("font_size", 20)
++		_style_button(link, false)
++		if i: link.add_theme_color_override("font_color", Finish.Gold)
++		link.pressed.connect(_archive.bind(i, link))
+ 		$Menu.add_child(link)
+-	var language := preload("res://factory/game_language.gd").picker()
+-	language.size = Vector2(158,50)
+-	language.add_theme_font_size_override("font_size",18)
+-	language.add_theme_font_override("font", $Menu/Location.get_theme_font("font"))
+-	_style_button(language,false)
++	var language: = preload("res://factory/game_language.gd").picker()
++	language.size = Vector2(158, 50)
++	language.add_theme_font_size_override("font_size", 18)
++	language.add_theme_font_override("font", $Menu / Location.get_theme_font("font"))
++	_style_button(language, false)
+ 	$Menu.add_child(language)
+ 	_add_credits()
+ 	_add_community()
+ 	_make_navigation()
+-	$Menu/Credits.resized.connect(_layout_corners)
+-	$Menu/Outfit.resized.connect(_layout_corners)
++	$Menu / Credits.resized.connect(_layout_corners)
++	$Menu / Outfit.resized.connect(_layout_corners)
+ 	resized.connect(_layout_corners)
+ 	_layout_corners()
+-	for button: Button in [load_button,abilities,more,back_button,audio,$Menu/Help,$Menu/Catalog]:
+-		for state in ["normal","hover","pressed"]:
++	for button: Button in [load_button, abilities, more, back_button, audio, $Menu / Help, $Menu / Catalog]:
++		for state in ["normal", "hover", "pressed"]:
+ 			button.get_theme_stylebox(state).content_margin_left = 42
+ 	abilities.pressed.connect(_open_abilities)
+ 	start_button.pressed.connect(_launch.bind(ProjectSettings.get_setting_with_override("application/run/play_scene")))
+-	exit_button.pressed.connect(func(): get_tree().quit())
++	exit_button.pressed.connect( func(): get_tree().quit())
+ 	_fit_captions()
+ 	start_button.grab_focus()
+ 	Finish.reveal($Menu)
+@@ -266,66 +262,66 @@ func _ready() -> void:
+ 
+ var profile_level: int
+ 
+-func _add_profile_switch(profile: Build.Progress) -> void:
+-	var button := Button.new()
++func _add_profile_switch(profile: Build.Progress) -> void :
++	var button: = Button.new()
+ 	button.name = "Profile"
+-	button.position = Vector2(482,29)
+-	button.size = Vector2(222,52)
++	button.position = Vector2(482, 29)
++	button.size = Vector2(222, 52)
+ 	profile_level = profile.level
+ 	button.tooltip_text = "切换到个人档" if profile.preset else "切换到预设档"
+-	button.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
+-	button.add_theme_font_size_override("font_size",20)
+-	_style_button(button,false)
+-	if profile.preset: button.add_theme_color_override("font_color",Night.Gold)
+-	for state in ["normal","hover","pressed"]:
++	button.add_theme_font_override("font", $Menu / Location.get_theme_font("font"))
++	button.add_theme_font_size_override("font_size", 20)
++	_style_button(button, false)
++	if profile.preset: button.add_theme_color_override("font_color", Night.Gold)
++	for state in ["normal", "hover", "pressed"]:
+ 		button.get_theme_stylebox(state).content_margin_right = 47
+-	button.draw.connect(func():
+-		var ink := Night.Gold if profile.preset else Finish.Highlight
+-		button.draw_polyline(PackedVector2Array([Vector2(178,21),Vector2(199,21),Vector2(193,15)]),ink,2,true)
+-		button.draw_polyline(PackedVector2Array([Vector2(199,31),Vector2(178,31),Vector2(184,37)]),ink,2,true)
++	button.draw.connect( func():
++		var ink: = Night.Gold if profile.preset else Finish.Highlight
++		button.draw_polyline(PackedVector2Array([Vector2(178, 21), Vector2(199, 21), Vector2(193, 15)]), ink, 2, true)
++		button.draw_polyline(PackedVector2Array([Vector2(199, 31), Vector2(178, 31), Vector2(184, 37)]), ink, 2, true)
+ 	)
+-	button.pressed.connect(func():
++	button.pressed.connect( func():
+ 		Build.Progress.active_preset = not profile.preset
+ 		if get_tree().reload_current_scene() != OK: Build.Progress.active_preset = profile.preset
+ 	)
+ 	$Menu.add_child(button)
+ 
+-func _add_medal(profile: Build.Progress) -> void:
++func _add_medal(profile: Build.Progress) -> void :
+ 	medal_hard = profile.medal_mode()
+-	var button := Button.new()
++	var button: = Button.new()
+ 	button.name = "Medal"
+ 	button.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+-	button.position = Vector2(720,10)
+-	button.size = Vector2(144,144)
++	button.position = Vector2(720, 10)
++	button.size = Vector2(144, 144)
+ 	button.flat = true
+-	medal_aura.attach(button,Vector2(72,72),144)
+-	_refresh_medal(button,profile,medal_hard)
+-	button.gui_input.connect(func(event):
+-		if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_RIGHT:
++	medal_aura.attach(button, Vector2(72, 72), 144)
++	_refresh_medal(button, profile, medal_hard)
++	button.gui_input.connect( func(event):
++		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+ 			button.accept_event()
+-			_refresh_medal(button,medal_profile,not medal_hard)
++			_refresh_medal(button, medal_profile, not medal_hard)
+ 	)
+ 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+ 	Device.bind_menu_accept(button)
+-	for state in ["normal","hover","pressed","focus"]:
+-		button.add_theme_stylebox_override(state,StyleBoxEmpty.new())
+-	button.draw.connect(func():
+-		var focus := button.is_hovered() or button.has_focus()
+-		var at := Vector2(72,72 if medal_score else 45)
+-		if focus: Night.orbit(button,at,60 if medal_score else 32,Night.Gold)
++	for state in ["normal", "hover", "pressed", "focus"]:
++		button.add_theme_stylebox_override(state, StyleBoxEmpty.new())
++	button.draw.connect( func():
++		var focus: = button.is_hovered() or button.has_focus()
++		var at: = Vector2(72, 72 if medal_score else 45)
++		if focus: Night.orbit(button, at, 60 if medal_score else 32, Night.Gold)
+ 		if not medal_score:
+-			Medals.Art.paint(button,at,90,0)
+-			var best := medal_profile.best_danger(medal_hard)
+-			var label := tr("硬核") if medal_hard else tr("普通模式")
+-			var caption := "%s  %d" % [label,best] if best or medal_hard else tr("徽章")
+-			button.draw_string(Medals.Body,Vector2(0,101),caption,HORIZONTAL_ALIGNMENT_CENTER,144,20,Night.Gold)
++			Medals.Art.paint(button, at, 90, 0)
++			var best: = medal_profile.best_danger(medal_hard)
++			var label: = tr("硬核") if medal_hard else tr("普通模式")
++			var caption: = "%s  %d" % [label, best] if best or medal_hard else tr("徽章")
++			button.draw_string(Medals.Body, Vector2(0, 101), caption, HORIZONTAL_ALIGNMENT_CENTER, 144, 20, Night.Gold)
+ 	)
+-	button.pressed.connect(func():
++	button.pressed.connect( func():
+ 		$Menu.hide()
+-		var menu := Medals.new()
++		var menu: = Medals.new()
+ 		menu.hard = medal_hard
+-		menu.closed.connect(func(records, hard):
+-			_refresh_medal(button,records,hard)
++		menu.closed.connect( func(records, hard):
++			_refresh_medal(button, records, hard)
+ 			$Menu.show()
+ 			button.grab_focus()
+ 		)
+@@ -333,167 +329,167 @@ func _add_medal(profile: Build.Progress) -> void:
+ 	)
+ 	$Menu.add_child(button)
+ 
+-func _refresh_medal(button: Button, profile: Build.Progress, hard: bool) -> void:
++func _refresh_medal(button: Button, profile: Build.Progress, hard: bool) -> void :
+ 	medal_profile = profile
+ 	medal_hard = hard
+-	medal_score = profile.medal_number(profile.worn_medal(hard),hard)
+-	medal_aura.show_score(medal_score,hard)
+-	button.tooltip_text = tr("%s　%d　·　右键切换成绩") % [tr("硬核") if hard else tr("普通模式"),profile.best_danger(hard)]
++	medal_score = profile.medal_number(profile.worn_medal(hard), hard)
++	medal_aura.show_score(medal_score, hard)
++	button.tooltip_text = tr("%s　%d　·　右键切换成绩") % [tr("硬核") if hard else tr("普通模式"), profile.best_danger(hard)]
+ 	button.queue_redraw()
+ 
+-func _make_navigation() -> void:
+-	var history := Button.new()
++func _make_navigation() -> void :
++	var history: = Button.new()
+ 	history.name = "History"
+ 	history.text = "历史记录"
+-	history.position = Vector2(522,426)
+-	history.size = Vector2(182,64)
+-	history.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
+-	history.add_theme_font_size_override("font_size",22)
+-	_style_button(history,false)
++	history.position = Vector2(522, 426)
++	history.size = Vector2(182, 64)
++	history.add_theme_font_override("font", $Menu / Location.get_theme_font("font"))
++	history.add_theme_font_size_override("font_size", 22)
++	_style_button(history, false)
+ 	history.pressed.connect(_open_history.bind(history))
+ 	$Menu.add_child(history)
+ 	utility_controls.append(history)
+-	utility_controls.append_array([$Menu/Warehouse,$Menu/Catalog,$Menu/Help,$Menu/Audio,$Menu/MapMarker])
++	utility_controls.append_array([$Menu / Warehouse, $Menu / Catalog, $Menu / Help, $Menu / Audio, $Menu / MapMarker])
+ 	if debug_button: utility_controls.append(debug_button)
+-	if $Menu/Resolution.visible: utility_controls.append($Menu/Resolution)
++	if $Menu / Resolution.visible: utility_controls.append($Menu / Resolution)
+ 	utility_controls.append(back_button)
+-	for button: Button in [more,alert_button,back_button]:
+-		button.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
+-		button.add_theme_font_size_override("font_size",22)
+-		_style_button(button,false)
++	for button: Button in [more, alert_button, back_button]:
++		button.add_theme_font_override("font", $Menu / Location.get_theme_font("font"))
++		button.add_theme_font_size_override("font_size", 22)
++		_style_button(button, false)
+ 		$Menu.add_child(button)
+ 	more.name = "More"
+ 	more.text = "菜单"
+-	more.position = Vector2(570,572)
+-	more.size = Vector2(134,72)
+-	more.draw.connect(func():
+-		for y in [29,36,43]:
+-			more.draw_line(Vector2(20,y),Vector2(40,y),Finish.Highlight,2,true)
++	more.position = Vector2(570, 572)
++	more.size = Vector2(134, 72)
++	more.draw.connect( func():
++		for y in [29, 36, 43]:
++			more.draw_line(Vector2(20, y), Vector2(40, y), Finish.Highlight, 2, true)
+ 	)
+ 	more.pressed.connect(_show_utilities.bind(true))
+ 	back_button.name = "Return"
+ 	back_button.text = "返回"
+-	back_button.position = Vector2(76,426)
+-	back_button.size = Vector2(134,64)
+-	back_button.draw.connect(func():
+-		back_button.draw_polyline(PackedVector2Array([Vector2(28,24),Vector2(20,32),Vector2(28,40)]),Night.Gold,2,true)
++	back_button.position = Vector2(76, 426)
++	back_button.size = Vector2(134, 64)
++	back_button.draw.connect( func():
++		back_button.draw_polyline(PackedVector2Array([Vector2(28, 24), Vector2(20, 32), Vector2(28, 40)]), Night.Gold, 2, true)
+ 	)
+ 	back_button.pressed.connect(_show_utilities.bind(false))
+ 	alert_button.name = "AlertSummary"
+-	alert_button.position = Vector2(408,476)
+-	alert_button.size = Vector2(296,72)
++	alert_button.position = Vector2(408, 476)
++	alert_button.size = Vector2(296, 72)
+ 	alert_button.toggle_mode = true
+-	alert_button.add_theme_font_size_override("font_size",20)
+-	alert_button.draw.connect(func():
+-		var y := -5 if alert_button.button_pressed else 5
+-		alert_button.draw_polyline(PackedVector2Array([Vector2(264,36-y),Vector2(272,36+y),Vector2(280,36-y)]),Finish.Highlight,2,true)
++	alert_button.add_theme_font_size_override("font_size", 20)
++	alert_button.draw.connect( func():
++		var y: = -5 if alert_button.button_pressed else 5
++		alert_button.draw_polyline(PackedVector2Array([Vector2(264, 36 - y), Vector2(272, 36 + y), Vector2(280, 36 - y)]), Finish.Highlight, 2, true)
+ 	)
+ 	alert_button.toggled.connect(_show_alert)
+ 	_show_utilities(false)
+ 
+-func _refresh_alert() -> void:
+-	var label := tr("硬核模式") if hardcore.button_pressed else tr("初始警戒")
+-	alert_button.text = "%s　%d" % [label,Alert.initial]
+-	alert_button.add_theme_color_override("font_color",Night.Gold if hardcore.button_pressed else Finish.Print)
++func _refresh_alert() -> void :
++	var label: = tr("硬核模式") if hardcore.button_pressed else tr("初始警戒")
++	alert_button.text = "%s　%d" % [label, Alert.initial]
++	alert_button.add_theme_color_override("font_color", Night.Gold if hardcore.button_pressed else Finish.Print)
+ 
+-func _show_alert(open: bool) -> void:
++func _show_alert(open: bool) -> void :
+ 	alert_button.set_pressed_no_signal(open)
+ 	for control in alert_controls: control.visible = open
+ 	$Menu.queue_redraw()
+ 
+-func _show_utilities(open: bool) -> void:
++func _show_utilities(open: bool) -> void :
+ 	_show_alert(false)
+-	for control in [start_button,abilities,$Menu/Load,$Menu/StarPool,more,alert_button]: control.visible = not open
++	for control in [start_button, abilities, $Menu / Load, $Menu / StarPool, more, alert_button]: control.visible = not open
+ 	for control in utility_controls: control.visible = open
+-	if open: $Menu/Warehouse.grab_focus()
++	if open: $Menu / Warehouse.grab_focus()
+ 	else: more.grab_focus()
+ 
+-func _add_community() -> void:
+-	var entry := Button.new()
++func _add_community() -> void :
++	var entry: = Button.new()
+ 	entry.name = "Community"
+ 	entry.text = "社区模组"
+-	entry.size = Vector2(174,50)
+-	entry.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
+-	entry.add_theme_font_size_override("font_size",20)
+-	_style_button(entry,false)
++	entry.size = Vector2(174, 50)
++	entry.add_theme_font_override("font", $Menu / Location.get_theme_font("font"))
++	entry.add_theme_font_size_override("font_size", 20)
++	_style_button(entry, false)
+ 	$Menu.add_child(entry)
+-	entry.pressed.connect(func():
+-		var page := preload("res://factory/community_menu.gd").new()
++	entry.pressed.connect( func():
++		var page: = preload("res://factory/community_menu.gd").new()
+ 		$Menu.hide()
+-		page.closed.connect(func():
++		page.closed.connect( func():
+ 			$Menu.show()
+ 			entry.grab_focus()
+ 		)
+ 		add_child(page)
+ 	)
+ 
+-func _add_credits() -> void:
+-	var entry := Button.new()
++func _add_credits() -> void :
++	var entry: = Button.new()
+ 	entry.name = "Credits"
+ 	entry.text = "致谢"
+-	entry.size = Vector2(158,50)
++	entry.size = Vector2(158, 50)
+ 	entry.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+-	entry.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
+-	entry.add_theme_font_size_override("font_size",20)
+-	_style_button(entry,false)
+-	entry.draw.connect(func(): Finish.spark(entry,Vector2(27,25),10,Night.Gold))
++	entry.add_theme_font_override("font", $Menu / Location.get_theme_font("font"))
++	entry.add_theme_font_size_override("font_size", 20)
++	_style_button(entry, false)
++	entry.draw.connect( func(): Finish.spark(entry, Vector2(27, 25), 10, Night.Gold))
+ 	$Menu.add_child(entry)
+ 
+ 	credits_view.hide()
+ 	credits_view.color = Color("#090d20c9")
+ 	credits_view.theme = Theme.new()
+-	credits_view.theme.default_font = $Menu/Location.get_theme_font("font")
++	credits_view.theme.default_font = $Menu / Location.get_theme_font("font")
+ 	add_child(credits_view)
+ 	credits_view.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+-	var center := CenterContainer.new()
++	var center: = CenterContainer.new()
+ 	credits_view.add_child(center)
+ 	center.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+-	var panel := PanelContainer.new()
++	var panel: = PanelContainer.new()
+ 	Night.frame(panel)
+ 	center.add_child(panel)
+-	var column := VBoxContainer.new()
+-	column.add_theme_constant_override("separation",20)
++	var column: = VBoxContainer.new()
++	column.add_theme_constant_override("separation", 20)
+ 	panel.add_child(column)
+-	var header := HBoxContainer.new()
++	var header: = HBoxContainer.new()
+ 	column.add_child(header)
+-	var heading := Finish.label("致谢",32,Night.Gold,true)
++	var heading: = Finish.label("致谢", 32, Night.Gold, true)
+ 	heading.size_flags_horizontal = SIZE_EXPAND_FILL
+ 	header.add_child(heading)
+-	var back := Button.new()
++	var back: = Button.new()
+ 	back.name = "Back"
+ 	back.text = "返回"
+-	back.custom_minimum_size = Vector2(110,50)
+-	back.add_theme_font_size_override("font_size",20)
+-	_style_button(back,false)
++	back.custom_minimum_size = Vector2(110, 50)
++	back.add_theme_font_size_override("font_size", 20)
++	_style_button(back, false)
+ 	header.add_child(back)
+-	var rule := ColorRect.new()
++	var rule: = ColorRect.new()
+ 	rule.color = Night.Rim
+ 	rule.custom_minimum_size.y = 1
+ 	column.add_child(rule)
+-	var names := GridContainer.new()
++	var names: = GridContainer.new()
+ 	names.columns = 2
+-	names.add_theme_constant_override("h_separation",32)
+-	names.add_theme_constant_override("v_separation",18)
++	names.add_theme_constant_override("h_separation", 32)
++	names.add_theme_constant_override("v_separation", 18)
+ 	for credit in Credits:
+-		names.add_child(Finish.label(credit[0],23,Night.Violet))
+-		names.add_child(Finish.label(credit[1],22,Finish.Print))
++		names.add_child(Finish.label(credit[0], 23, Night.Violet))
++		names.add_child(Finish.label(credit[1], 22, Finish.Print))
+ 	column.add_child(names)
+-	entry.pressed.connect(func():
++	entry.pressed.connect( func():
+ 		$Menu.hide()
+ 		credits_view.show()
+ 		back.grab_focus()
+ 	)
+ 	back.pressed.connect(_close_credits)
+ 
+-func _close_credits() -> void:
++func _close_credits() -> void :
+ 	credits_view.hide()
+ 	$Menu.show()
+-	$Menu/Credits.grab_focus()
++	$Menu / Credits.grab_focus()
+ 
+-func _input(event: InputEvent) -> void:
++func _input(event: InputEvent) -> void :
+ 	if not credits_view.visible and not ($Menu.visible and (back_button.visible or alert_button.button_pressed)): return
+ 	var secondary: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT
+-	if secondary and $Menu/Medal.is_visible_in_tree() and $Menu/Medal.get_global_rect().has_point(event.position): return
++	if secondary and $Menu / Medal.is_visible_in_tree() and $Menu / Medal.get_global_rect().has_point(event.position): return
+ 	var cancel: bool = event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_B
+ 	if secondary or cancel or event.is_action_pressed("ui_cancel"):
+ 		get_viewport().set_input_as_handled()
+@@ -503,25 +499,25 @@ func _input(event: InputEvent) -> void:
+ 			_show_alert(false)
+ 			alert_button.grab_focus()
+ 
+-func _refresh_bonus() -> void:
+-	var rates := Loot.media_bonus(Alert.initial)
+-	$Menu/MediaBonus.text = tr("资料与录像带　罕见 +%s%%　稀有 +%s%%") % [String.num(rates.x / 100.0,2),String.num(rates.y / 100.0,2)]
++func _refresh_bonus() -> void :
++	var rates: = Loot.media_bonus(Alert.initial)
++	$Menu / MediaBonus.text = tr("资料与录像带　罕见 +%s%%　稀有 +%s%%") % [String.num(rates.x / 100.0, 2), String.num(rates.y / 100.0, 2)]
++
++func _fit_captions() -> void :
++	$Menu / Profile.text = "%s    Lv.%d" % [tr("预设档" if Build.Progress.active_preset else "个人档"), profile_level]
+ 
+-func _fit_captions() -> void:
+-	$Menu/Profile.text = "%s    Lv.%d" % [tr("预设档" if Build.Progress.active_preset else "个人档"),profile_level]
+-	# The drawn symbols reserve space even when a translated label is longer.
+-	for button: Button in [start_button,abilities,$Menu/Load,$Menu/Audio,$Menu/Help,$Menu/Catalog]:
+-		var points := 28 if button == start_button else 22
+-		var span := button.size.x - (64 if button == $Menu/Load else 54)
++	for button: Button in [start_button, abilities, $Menu / Load, $Menu / Audio, $Menu / Help, $Menu / Catalog]:
++		var points: = 28 if button == start_button else 22
++		var span: = button.size.x - (64 if button == $Menu / Load else 54)
+ 		if button == start_button:
+ 			span = button.get_node("Arrow").position.x - button.get_theme_stylebox("normal").content_margin_left - 5
+-		var font := button.get_theme_font("font")
+-		var caption := tr(button.text)
+-		while points > 16 and font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,points).x > span:
++		var font: = button.get_theme_font("font")
++		var caption: = tr(button.text)
++		while points > 16 and font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x > span:
+ 			points -= 1
+-		button.add_theme_font_size_override("font_size",points)
++		button.add_theme_font_size_override("font_size", points)
+ 
+-func _notification(what: int) -> void:
++func _notification(what: int) -> void :
+ 	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
+ 		_refresh_bonus()
+ 		_refresh_alert()
+@@ -533,267 +529,260 @@ func _notification(what: int) -> void:
+ 			Device.navigate_back(get_viewport())
+ 
+ func _appearance_button(id: String, width: float) -> Button:
+-	var button := Button.new()
++	var button: = Button.new()
+ 	button.name = id
+ 	button.size = Vector2(width, 50)
+-	button.add_theme_font_override("font", $Menu/Location.get_theme_font("font"))
++	button.add_theme_font_override("font", $Menu / Location.get_theme_font("font"))
+ 	button.add_theme_font_size_override("font_size", 21)
+ 	_style_button(button, false)
+ 	$Menu.add_child(button)
+ 	return button
+ 
+-func _add_fabric_switch() -> void:
+-	var button := _appearance_button("Outfit",166)
+-	var refresh := func():
++func _add_fabric_switch() -> void :
++	var button: = _appearance_button("Outfit", 166)
++	var refresh: = func():
+ 		button.text = "白丝连体衣  ⇄" if DisplayOptions.pearl else "黑丝连体衣  ⇄"
+ 		button.tooltip_text = "换成黑丝连体衣" if DisplayOptions.pearl else "换成白丝连体衣"
+ 		character.material.set_shader_parameter("pearl", DisplayOptions.pearl)
+ 		character.material.set_shader_parameter("outfit", DisplayOptions.fabric(Portrait.resource_path))
+-		$Menu/MapMarker.queue_redraw()
+-	button.pressed.connect(func():
++		$Menu / MapMarker.queue_redraw()
++	button.pressed.connect( func():
+ 		DisplayOptions.pearl = not DisplayOptions.pearl
+ 		refresh.call()
+-		if not DisplayOptions.store_option("portrait","pearl",DisplayOptions.pearl):
++		if not DisplayOptions.store_option("portrait", "pearl", DisplayOptions.pearl):
+ 			button.tooltip_text = "衣装选择尚未保存"
+ 	)
+ 	refresh.call()
+ 
+-func _add_compat_switch() -> void:
+-	var button := CheckButton.new()
++func _add_compat_switch() -> void :
++	var button: = CheckButton.new()
+ 	button.name = "PortraitCompat"
+-	button.position = Vector2(76,SettingsY)
+-	button.size = Vector2(240,50)
++	button.position = Vector2(76, SettingsY)
++	button.size = Vector2(240, 50)
+ 	button.text = "立绘兼容模式"
+-	button.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
+-	button.add_theme_font_size_override("font_size",19)
+-	button.add_theme_stylebox_override("normal",Finish.box(Color("#161d34"),Color("#444966"),12,4,5))
++	button.add_theme_font_override("font", $Menu / Location.get_theme_font("font"))
++	button.add_theme_font_size_override("font_size", 19)
++	button.add_theme_stylebox_override("normal", Finish.box(Color("#161d34"), Color("#444966"), 12, 4, 5))
+ 	button.button_pressed = DisplayOptions.portrait_compat
+-	button.toggled.connect(func(enabled: bool):
++	button.toggled.connect( func(enabled: bool):
+ 		DisplayOptions.portrait_compat = enabled
+-		if not DisplayOptions.store_option("portrait","compatibility",enabled):
++		if not DisplayOptions.store_option("portrait", "compatibility", enabled):
+ 			push_warning("Could not save portrait compatibility mode.")
+ 	)
+ 	$Menu.add_child(button)
+ 	utility_controls.append(button)
+ 	button.visible = back_button.visible
+ 
+-func _open_pairing(origin: Button) -> void:
++func _open_audio(origin: Button) -> void :
+ 	$Menu.hide()
+-	var menu := DeviceMenu.new()
+-	menu.closed.connect(func(): $Menu.show(); origin.grab_focus())
++	var menu: = AudioMenu.new()
++	menu.closed.connect( func(): $Menu.show();origin.queue_redraw();origin.grab_focus())
+ 	add_child(menu)
+ 
+-func _open_audio(origin: Button) -> void:
++func _open_saves() -> void :
+ 	$Menu.hide()
+-	var menu := AudioMenu.new()
+-	menu.closed.connect(func(): $Menu.show(); origin.queue_redraw(); origin.grab_focus())
+-	add_child(menu)
+-
+-func _open_saves() -> void:
+-	$Menu.hide()
+-	var menu := preload("res://factory/save_menu.gd").new()
+-	menu.closed.connect(func(): $Menu.show(); $Menu/Load.grab_focus())
++	var menu: = preload("res://factory/save_menu.gd").new()
++	menu.closed.connect( func(): $Menu.show();$Menu / Load.grab_focus())
+ 	add_child(menu)
+ 	if get_tree().has_meta(&"load_error"):
+ 		menu.message.text = get_tree().get_meta(&"load_error")
+ 		get_tree().remove_meta(&"load_error")
+ 
+-func _open_history(origin: Button) -> void:
++func _open_history(origin: Button) -> void :
+ 	$Menu.hide()
+-	var history := preload("res://factory/run_history.gd").new()
+-	history.closed.connect(func(): $Menu.show(); origin.grab_focus())
++	var history: = preload("res://factory/run_history.gd").new()
++	history.closed.connect( func(): $Menu.show();origin.grab_focus())
+ 	add_child(history)
+ 
+-func _archive(tab: int, origin: Button) -> void:
++func _archive(tab: int, origin: Button) -> void :
+ 	$Menu.hide()
+-	var menu := Archive.new()
++	var menu: = Archive.new()
+ 	menu.view = tab
+-	menu.closed.connect(func():
+-		$Menu/MapMarker.wears_hat = menu.profile.wears_santa_hat
+-		$Menu/MapMarker.queue_redraw()
++	menu.closed.connect( func():
++		$Menu / MapMarker.wears_hat = menu.profile.wears_santa_hat
++		$Menu / MapMarker.queue_redraw()
+ 		$Menu.show()
+ 		origin.grab_focus()
+ 	)
+ 	add_child(menu)
+ 
+-func _launch(scene: String) -> void:
++func _launch(scene: String) -> void :
+ 	if scene == DebugScene and not BuildMode.allows_tools(): return
+ 	if scene != DebugScene or Build.new().sensitivity_remaining() != 0:
+ 		_open_abilities(scene)
+ 	else:
+ 		get_tree().change_scene_to_file(scene)
+ 
+-func _open_abilities(scene := "") -> void:
++func _open_abilities(scene: = "") -> void :
+ 	$Menu.hide()
+-	var window := preload("res://factory/talent_menu.gd").new()
++	var window: = preload("res://factory/talent_menu.gd").new()
+ 	window.launch_after_save = not scene.is_empty()
+-	var origin := abilities if scene.is_empty() else (debug_button if scene == DebugScene else start_button)
+-	var restore := func():
++	var origin: = abilities if scene.is_empty() else (debug_button if scene == DebugScene else start_button)
++	var restore: = func():
+ 		$Menu.show()
+ 		origin.grab_focus()
+ 	window.closed.connect(restore)
+ 	if not scene.is_empty():
+-		window.saved.connect(func():
++		window.saved.connect( func():
+ 			Alert.hardcore_requested = scene != DebugScene and hardcore.button_pressed
+ 			window.closed.disconnect(restore)
+-			if scene == DebugScene: _enter([],scene)
+-			else: _terms.call_deferred(scene,window.build)
++			if scene == DebugScene: _enter([], scene)
++			else: _terms.call_deferred(scene, window.build)
+ 		)
+ 	add_child(window)
+ 
+-func _terms(scene: String, build) -> void:
+-	var page := preload("res://factory/terms_menu.gd").new()
++func _terms(scene: String, build) -> void :
++	var page: = preload("res://factory/terms_menu.gd").new()
+ 	page.build = build
+ 	page.presets = presets
+ 	page.selected = draft.duplicate()
+ 	page.opening_seed = opening_seed
+ 	page.alert = Alert.initial
+ 	page.hardcore = hardcore.button_pressed
+-	var remember := func():
++	var remember: = func():
+ 		draft = page.selected.duplicate()
+ 		initial.value = page.alert
+ 		hardcore.button_pressed = page.hardcore
+ 		Alert.hardcore_requested = page.hardcore
+-	page.back.connect(func():
++	page.back.connect( func():
+ 		remember.call()
+ 		_open_abilities.call_deferred(scene))
+-	page.confirmed.connect(func():
++	page.confirmed.connect( func():
+ 		remember.call()
+-		_enter(page.cargo,scene))
++		_enter(page.cargo, scene))
+ 	add_child(page)
+ 
+-func _enter(keys: Array, scene: String) -> void:
+-	# Defer the scene switch until the talent menu has finished closing.
+-	_start.call_deferred(keys,scene)
++func _enter(keys: Array, scene: String) -> void :
++
++	_start.call_deferred(keys, scene)
+ 
+-func _start(keys: Array, scene: String) -> void:
+-	var tree := get_tree()
++func _start(keys: Array, scene: String) -> void :
++	var tree: = get_tree()
+ 	if tree.change_scene_to_file(scene) != OK:
+ 		$Menu.show()
+ 		start_button.grab_focus()
+ 		return
+-	if keys: tree.set_meta(Archive.Pool.PENDING,keys)
++	if keys: tree.set_meta(Archive.Pool.PENDING, keys)
+ 	if scene != DebugScene:
+-		presets.start(tree,draft,Alert.initial,Alert.hardcore_requested)
+-		tree.set_meta(Terms.DRAFT_SEED,opening_seed)
++		presets.start(tree, draft, Alert.initial, Alert.hardcore_requested)
++		tree.set_meta(Terms.DRAFT_SEED, opening_seed)
+ 
+-func _guide_link(caption: String, x: int, help: bool) -> void:
+-	var button := Button.new()
++func _guide_link(caption: String, x: int, help: bool) -> void :
++	var button: = Button.new()
+ 	button.name = "Help" if help else "Catalog"
+ 	button.text = caption
+-	button.position = Vector2(x,LinksY)
+-	button.size = Vector2(148,56)
+-	button.add_theme_font_override("font", $Menu/Location.get_theme_font("font"))
++	button.position = Vector2(x, LinksY)
++	button.size = Vector2(148, 56)
++	button.add_theme_font_override("font", $Menu / Location.get_theme_font("font"))
+ 	button.add_theme_font_size_override("font_size", 22)
+ 	_style_button(button, false)
+ 	$Menu.add_child(button)
+-	button.draw.connect(func():
+-		var tint := Finish.Highlight
++	button.draw.connect( func():
++		var tint: = Finish.Highlight
+ 		if help:
+-			button.draw_arc(Vector2(25,28),11,0,TAU,40,tint,1.8,true)
+-			button.draw_string(button.get_theme_font("font"), Vector2(20,35), "?", HORIZONTAL_ALIGNMENT_CENTER,10,18,tint)
++			button.draw_arc(Vector2(25, 28), 11, 0, TAU, 40, tint, 1.8, true)
++			button.draw_string(button.get_theme_font("font"), Vector2(20, 35), "?", HORIZONTAL_ALIGNMENT_CENTER, 10, 18, tint)
+ 		else:
+-			Finish.draw_book(button, Vector2(25,28))
++			Finish.draw_book(button, Vector2(25, 28))
+ 	)
+-	button.pressed.connect(_open_guide.bind(button,help))
++	button.pressed.connect(_open_guide.bind(button, help))
+ 
+-func _open_guide(origin: Button, help: bool) -> void:
++func _open_guide(origin: Button, help: bool) -> void :
+ 	if not $Menu.visible: return
+-	var guide_script := load(GuidePath) as GDScript
++	var guide_script: = load(GuidePath) as GDScript
+ 	if not guide_script or not guide_script.can_instantiate():
+ 		origin.grab_focus()
+ 		return
+ 	var guide = guide_script.new()
+ 	guide.start_in_help = help
+ 	$Menu.hide()
+-	guide.closed.connect(func(): $Menu.show(); origin.grab_focus())
++	guide.closed.connect( func(): $Menu.show();origin.grab_focus())
+ 	add_child(guide)
+ 
+-func _style_button(button: Button, primary: bool) -> void:
++func _style_button(button: Button, primary: bool) -> void :
+ 	Device.bind_menu_accept(button)
+-	var pad := 21 if primary or button.name == &"Load" else (15 if button.alignment == HORIZONTAL_ALIGNMENT_RIGHT else 7)
++	var pad: = 21 if primary or button.name == &"Load" else (15 if button.alignment == HORIZONTAL_ALIGNMENT_RIGHT else 7)
+ 	Night.action(button, primary, pad)
+ 	if button.name == &"Language":
+-		for state in ["normal","hover","pressed"]:
++		for state in ["normal", "hover", "pressed"]:
+ 			button.get_theme_stylebox(state).content_margin_left = 30
+ 
+-func _layout_corners() -> void:
++func _layout_corners() -> void :
+ 	var origin: Vector2 = $Menu.position
+-	var top_right := Vector2(size.x-30,30) - origin
+-	$Menu/Outfit.position = top_right - Vector2($Menu/Outfit.size.x,0)
+-	$Menu/DevicePair.position = $Menu/Outfit.position - Vector2($Menu/DevicePair.size.x+12,0)
+-	var footer := Vector2(30,size.y-70) - origin
+-	$Menu/Credits.position = footer
+-	$Menu/Language.position = footer + Vector2($Menu/Credits.size.x+12,0)
+-	$Menu/Community.position = $Menu/Language.position + Vector2($Menu/Language.size.x+12,0)
+-	exit_button.position = Vector2(top_right.x-exit_button.size.x,footer.y)
+-
+-func _layout_cover() -> void:
+-	# Keep the controls and their drawn details in the same coordinate space.
+-	var extra := size - CoverSize
+-	$Menu.position = (extra * Vector2(.30, .50)).round()
+-	var art_scale := minf(size.y / CoverSize.y, size.x / 1200.0) * .52
++	var top_right: = Vector2(size.x - 30, 30) - origin
++	$Menu / Outfit.position = top_right - Vector2($Menu / Outfit.size.x, 0)
++	var footer: = Vector2(30, size.y - 70) - origin
++	$Menu / Credits.position = footer
++	$Menu / Language.position = footer + Vector2($Menu / Credits.size.x + 12, 0)
++	$Menu / Community.position = $Menu / Language.position + Vector2($Menu / Language.size.x + 12, 0)
++	exit_button.position = Vector2(top_right.x - exit_button.size.x, footer.y)
++
++func _layout_cover() -> void :
++
++	var extra: = size - CoverSize
++	$Menu.position = (extra * Vector2(0.3, 0.5)).round()
++	var art_scale: = minf(size.y / CoverSize.y, size.x / 1200.0) * 0.52
+ 	character.scale = Vector2.ONE * art_scale
+-	var art_height := character.texture.get_height() * art_scale
+-	character.position = Vector2(size.x * .78, maxf(art_height * .5 + 7.0, size.y - art_height * .5))
++	var art_height: = character.texture.get_height() * art_scale
++	character.position = Vector2(size.x * 0.78, maxf(art_height * 0.5 + 7.0, size.y - art_height * 0.5))
+ 	queue_redraw()
+ 
+-func _draw() -> void:
+-	# Crop only the sky. The dial ticks follow the circles in the sky texture.
+-	var cover := maxf(size.x / CoverSize.x, size.y / CoverSize.y)
+-	draw_set_transform((size - CoverSize * cover) * .5, 0, Vector2.ONE * cover)
+-	draw_texture(NightSky,Vector2.ZERO)
+-	var dust := RandomNumberGenerator.new()
++func _draw() -> void :
++
++	var cover: = maxf(size.x / CoverSize.x, size.y / CoverSize.y)
++	draw_set_transform((size - CoverSize * cover) * 0.5, 0, Vector2.ONE * cover)
++	draw_texture(NightSky, Vector2.ZERO)
++	var dust: = RandomNumberGenerator.new()
+ 	dust.seed = 23958
+ 	for i in 245:
+-		var at := Vector2(dust.randf_range(0,1440),dust.randf_range(0,900))
+-		var opacity := dust.randf_range(.15,.8)
+-		if at.x < 670 and at.y > 219: opacity *= .24
+-		draw_circle(at,dust.randf_range(.45,1.45),Color("#eff1ff",opacity),true,-1,true)
+-	var origin := Vector2(1120,354)
++		var at: = Vector2(dust.randf_range(0, 1440), dust.randf_range(0, 900))
++		var opacity: = dust.randf_range(0.15, 0.8)
++		if at.x < 670 and at.y > 219: opacity *= 0.24
++		draw_circle(at, dust.randf_range(0.45, 1.45), Color("#eff1ff", opacity), true, -1, true)
++	var origin: = Vector2(1120, 354)
+ 	for i in 120:
+-		var d := Vector2.from_angle(i*TAU/120)
+-		draw_line(origin+d*369,origin+d*(389 if i%5==0 else 376),Color("#ebe5ff80"),1.4 if i%5==0 else 1.0,true)
++		var d: = Vector2.from_angle(i * TAU / 120)
++		draw_line(origin + d * 369, origin + d * (389 if i % 5 == 0 else 376), Color("#ebe5ff80"), 1.4 if i % 5 == 0 else 1.0, true)
+ 	for i in 12:
+-		var d := Vector2.from_angle(i*TAU/12)
+-		Finish.spark(self,origin+d*416,12,Color("#fff2d9"))
+-	for at in [Vector2(687,168),Vector2(127,186),Vector2(768,585),Vector2(1355,683),Vector2(1321,57)]:
+-		Finish.spark(self,at,7,Color("#fff6db"))
+-
+-func _draw_menu() -> void:
+-	var menu := $Menu as Control
+-	Finish.draw_key(menu, Vector2(89,55), 12, -.51, Night.Gold)
+-	Night.line(menu, Vector2(304,55), Vector2(462,55),Color("#c9bafb"))
+-	menu.draw_set_transform(Vector2(364,233), -.29, Vector2(1,.36))
+-	menu.draw_arc(Vector2.ZERO,325,0,TAU,150,Color("#ddd6ff40"),1.4,true)
+-	menu.draw_arc(Vector2.ZERO,338,3.4,5.7,90,Color("#ffe6af61"),2,true)
++		var d: = Vector2.from_angle(i * TAU / 12)
++		Finish.spark(self, origin + d * 416, 12, Color("#fff2d9"))
++	for at in [Vector2(687, 168), Vector2(127, 186), Vector2(768, 585), Vector2(1355, 683), Vector2(1321, 57)]:
++		Finish.spark(self, at, 7, Color("#fff6db"))
++
++func _draw_menu() -> void :
++	var menu: = $Menu as Control
++	Finish.draw_key(menu, Vector2(89, 55), 12, - 0.51, Night.Gold)
++	Night.line(menu, Vector2(304, 55), Vector2(462, 55), Color("#c9bafb"))
++	menu.draw_set_transform(Vector2(364, 233), - 0.29, Vector2(1, 0.36))
++	menu.draw_arc(Vector2.ZERO, 325, 0, TAU, 150, Color("#ddd6ff40"), 1.4, true)
++	menu.draw_arc(Vector2.ZERO, 338, 3.4, 5.7, 90, Color("#ffe6af61"), 2, true)
+ 	menu.draw_set_transform(Vector2.ZERO)
+-	Finish.spark(menu,Vector2(589,131),24,Night.Gold)
+-	Finish.spark(menu,Vector2(616,106),9,Finish.Paper)
+-	Finish.spark(menu,Vector2(565,161),6,Finish.Paper)
+-	Night.line(menu,Vector2(76,395),Vector2(704,395),Color("#b9b3e194"))
++	Finish.spark(menu, Vector2(589, 131), 24, Night.Gold)
++	Finish.spark(menu, Vector2(616, 106), 9, Finish.Paper)
++	Finish.spark(menu, Vector2(565, 161), 6, Finish.Paper)
++	Night.line(menu, Vector2(76, 395), Vector2(704, 395), Color("#b9b3e194"))
+ 	if not back_button.visible:
+ 		if alert_button.button_pressed:
+-			Night.wash(menu,Rect2(68,662,644,149),Color("#232845ee"),Color("#201e46ab"))
+-			Night.line(menu,Vector2(76,662),Vector2(712,662))
+-			Night.line(menu,Vector2(704,811),Vector2(68,811),Night.Violet)
+-			menu.draw_line(Vector2(92,753),Vector2(688,753),Color("#c9d4ff26"))
++			Night.wash(menu, Rect2(68, 662, 644, 149), Color("#232845ee"), Color("#201e46ab"))
++			Night.line(menu, Vector2(76, 662), Vector2(712, 662))
++			Night.line(menu, Vector2(704, 811), Vector2(68, 811), Night.Violet)
++			menu.draw_line(Vector2(92, 753), Vector2(688, 753), Color("#c9d4ff26"))
+ 		return
+-	var divider_y := (LinksY + 56 + SettingsY) * .5
+-	for side in [-1,1]:
+-		Night.line(menu, Vector2(390+side*19,divider_y),Vector2(390+side*318,divider_y), Color("#aca7d792"))
+-	Finish.spark(menu, Vector2(390,divider_y),9,Night.Gold)
++	var divider_y: = (LinksY + 56 + SettingsY) * 0.5
++	for side in [-1, 1]:
++		Night.line(menu, Vector2(390 + side * 19, divider_y), Vector2(390 + side * 318, divider_y), Color("#aca7d792"))
++	Finish.spark(menu, Vector2(390, divider_y), 9, Night.Gold)
+ 
+-func _add_comet() -> void:
+-	var comet := Node2D.new()
++func _add_comet() -> void :
++	var comet: = Node2D.new()
+ 	$Menu.add_child(comet)
+-	comet.draw.connect(func():
++	comet.draw.connect( func():
+ 		Finish.spark(comet, Vector2.ZERO, 8, Night.Gold)
+-		comet.draw_circle(Vector2.ZERO, 11, Color("#ffdea01c"), true,-1,true)
++		comet.draw_circle(Vector2.ZERO, 11, Color("#ffdea01c"), true, -1, true)
+ 	)
+-	var move := func(t:float):
++	var move: = func(t: float):
+ 		if not comet.is_visible_in_tree(): return
+-		comet.position = Vector2(364,233) + (Vector2.from_angle(t)*Vector2(325,117)).rotated(-.29)
+-		comet.modulate.a = .32+.68*absf(cos(t*3))
++		comet.position = Vector2(364, 233) + (Vector2.from_angle(t) * Vector2(325, 117)).rotated( - 0.29)
++		comet.modulate.a = 0.32 + 0.68 * absf(cos(t * 3))
+ 	move.call(0.0)
+-	comet.create_tween().set_loops().tween_method(move,0.0,TAU,17.0)
++	comet.create_tween().set_loops().tween_method(move, 0.0, TAU, 17.0)
