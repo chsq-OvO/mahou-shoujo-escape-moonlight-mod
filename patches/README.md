@@ -48,7 +48,7 @@
 | 文件 | 行数 | 内容 |
 |---|---|---|
 | `factory/cosmetic_restraints.gd` | 2036 | F8「✦ 月光工坊」控制台：宿主节点、双页框架、**拘束工坊**（目录 32 行 → K9 开启 35 行、五类筛选、搜索、逐槽穿脱/换上、3 个自存预设、预设全套/刷新/解除当前层（保留腿环）/全部脱下、**作用层切换**：真实生效 / 纯外观·按槽拦截、关闭时释放、跨对局保存外观）；K9 接入与门控；文件头注明：修改器页 `trainer.gd` 移植自巧琳 `gfactory_online04`（见 `NOTICE.md`），工坊交互结构参考之、内容为本仓库重做；顶部另有来源常量 `SOURCE_REPOSITORY`（仓库 URL；不在界面显示、不联网、不影响玩法），用于在程序/字节码里留下来源入口 |
-| `factory/moonlight_console/trainer.gd` | 1264 | **修改器页（第一个页签）**：31 项 + 3 张本地附加卡（淫纹状态、抽奖币（每次 +100 / 清空）、无限火力）；文件头注明「移植自巧琳的 gfactory_online04，适配单机」；0.04 适配（`PatrolEncounter` 暂停、一秒脱缚 0.01 耐久、跨魔法 5 点发 `inventory.changed`、`all_off_real` 跳过 `GARTER` 等） |
+| `factory/moonlight_console/trainer.gd` | 1303 | **修改器页（第一个页签）**：31 项 + 3 张本地附加卡（淫纹状态、抽奖币（每次 +100 / 清空，同时写关卡内存档与存档文件）、无限火力）；文件头注明「移植自巧琳的 gfactory_online04，适配单机」；0.04 适配（`PatrolEncounter` 暂停、一秒脱缚 0.01 耐久、跨魔法 5 点发 `inventory.changed`、`all_off_real` 跳过 `GARTER` 等） |
 | `factory/moonlight_console/console_util.gd` | 115 | 移植后的 `trainer.gd` 所需的宿主接口（属性/拘束/传送/魔法币/拘束盒/警察等的读写与动作） |
 
 ## 如何应用
@@ -96,13 +96,13 @@ done
 | 手机 UI / 触屏（暂停菜单、底部装备栏、8 格背包、腿环储物、立绘放大等） | `factory/command_panel.gd`、`inventory_bar.gd`、`portrait_panel.gd`、`pause_menu.gd`、`save_slots.gd`、`hook_trial.gd`、`struggle_trial.gd`、`foot_placement.gd` |
 | 外观 twin / 纯外观·按槽拦截 / 真实-外观切换 | `player/player.gd`、`player/body_parts.gd`、`factory/portrait_panel.gd`、`factory/cosmetic_restraints.gd` |
 | 角色/背包/天赋/存档兼容 | `player/player.gd`、`player/inventory.gd`、`player/body_parts.gd`、`player/talent_build.gd`、`factory/save_slots.gd` |
-| 自测（168 项） | `selftest/tests.gd` + `src/make_selftest.py`（说明见 README「从源码构建 → 4) 自测」） |
+| 自测（169 项） | `selftest/tests.gd` + `src/make_selftest.py`（说明见 README「从源码构建 → 4) 自测」） |
 | 开发 / 复核 / 验收记录 | `docs/` |
 
 ## 已做过的验证（对应的成品）
 
 - 18/18 `.gd` GDRE 编译通过（Godot 4.7.2 / bytecode 4.5.0-stable）
-- 自测 `168 PASS / 0 FAIL`（隔离 `APPDATA`、headless）
+- 自测 `169 PASS / 0 FAIL`（隔离 `APPDATA`、headless）
 - PC headless 冒烟退出 0；窗口冒烟（标题页/读档/F8/拘束工坊/K9 开关与尾巴穿戴）
 - Android 共存包静态校验 `ALL ANDROID STATIC CHECKS PASSED`（索引 4525、18 个 gdc 逐字节一致、4619 个未改文件一致、v1/v2/v3 签名）
 - 记录：`docs/0.04移植构建记录-20261227.md`、`docs/0.04修复验收记录-20261227.md`、`docs/0.04_K9接入工坊验收记录-20261227.md`、`docs/0.04移植独立复核-Codex-20261227.md`

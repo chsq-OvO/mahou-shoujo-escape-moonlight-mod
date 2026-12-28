@@ -4,6 +4,7 @@ extends Node
 # 附加：淫纹状态、抽奖币（每次 +100 / 清空）、无限火力（均只作用于本机真实身体/存档）。
 
 const K9Plus := preload("res://mods/k9/plus.gd")
+const Progress := preload("res://player/escape_progress.gd")
 const ROWS := [
 	{"n": "无限体力", "k": "KP1", "hold": true, "g": ""},
 	{"n": "无限魔力", "k": "KP2", "hold": true, "g": ""},
@@ -69,7 +70,6 @@ var box_hot: CheckBox = null
 
 const MARK_SECONDS := 600.0
 const MARK_MULTIPLIER := 1.5
-const DEFAULT_COINS_CFG := "user://g2_escape_progress.cfg"
 const COINS_STEP := 100
 const OVERDRIVE_SECONDS := 60.0
 var on_mark := false
@@ -502,28 +502,45 @@ func _set_mark(pressed: bool) -> void:
 	util.log("[修改器] " + msg)
 	_refresh()
 
+func _run_progress():
+	# 关卡内的那份存档：player.build.progress（开局时从磁盘读入；撤离结算 / 仓库存取都用它写盘）。
+	# 只改存档文件不改它的话，下一次 _persist 会用内存里的旧值把 coins 覆盖回去。
+	var p = _pl()
+	if p == null:
+		return null
+	var b = p.get("build")
+	if b == null or not is_instance_valid(b):
+		return null
+	var pr = b.get("progress")
+	if pr != null and is_instance_valid(pr) and (pr.get("archive") is Dictionary):
+		return pr
+	return null
+
 func _live_profiles() -> Array:
+	# 先收录关卡内那份（结算源），再收录档案页的 profile（若在场，也一并改，避免旧值覆盖）。
 	var out := []
-	if api == null or not api.active:
-		return out
-	for m in api.find_all("factory/archive_menu.gd"):
-		if m != null and is_instance_valid(m):
-			var pr = m.get("profile")
-			if pr != null and is_instance_valid(pr) and (pr.get("archive") is Dictionary):
-				if not out.has(pr):
-					out.append(pr)
+	var run_pr = _run_progress()
+	if run_pr != null:
+		out.append(run_pr)
+	if api != null and api.active:
+		for m in api.find_all("factory/archive_menu.gd"):
+			if m != null and is_instance_valid(m):
+				var pr = m.get("profile")
+				if pr != null and is_instance_valid(pr) and (pr.get("archive") is Dictionary):
+					if not out.has(pr):
+						out.append(pr)
 	return out
 
-func _coins_cfg_path() -> String:
-	# 0.03-fix4 chooses g2_ / v0.03_ prefix and may keep Saves next to the exe.
-	# Prefer the file that actually exists; live profile is still updated first.
-	var dirs := [OS.get_executable_path().get_base_dir().path_join("Saves"), "user://"]
-	for dir in dirs:
-		for fn in ["g2_escape_progress.cfg", "v0.03_escape_progress.cfg"]:
-			var path := str(dir).path_join(fn)
-			if FileAccess.file_exists(path):
-				return path
-	return DEFAULT_COINS_CFG
+func _live_preset() -> bool:
+	var pr = _run_progress()
+	if pr != null:
+		return bool(pr.get("preset"))
+	return false
+
+func _coins_cfg_path(preset := false) -> String:
+	# 用游戏自己的路径解析：个人档 g2_escape_progress.cfg / 预设档 *_preset.cfg；
+	# Windows 正式版的存档目录（exe 同级 Saves 或 user://）也由 Progress.profile_prefix 选好。
+	return Progress.profile_path(Progress.storage_path, preset)
 
 func _live_get_coins() -> int:
 	for pr in _live_profiles():
@@ -564,9 +581,10 @@ func _cfg_archive(cfg: ConfigFile, create: bool):
 			"radiance": 1, "draws": 0, "history": []}
 	return fresh
 
-func _read_cfg_coins() -> int:
+func _read_cfg_coins(path := "") -> int:
+	var p := path if path != "" else _coins_cfg_path(false)
 	var cfg := ConfigFile.new()
-	if cfg.load(_coins_cfg_path()) != OK:
+	if cfg.load(p) != OK:
 		return -1
 	if not cfg.has_section_key("escape", "archive"):
 		# 游戏读档时 archive 缺失会退回 Pool.initial()，默认魔法币 0
@@ -578,9 +596,10 @@ func _read_cfg_coins() -> int:
 			return int(v)
 	return -1
 
-func _write_cfg_coins(value: int) -> bool:
+func _write_cfg_coins(value: int, path := "") -> bool:
+	var p := path if path != "" else _coins_cfg_path(false)
 	var cfg := ConfigFile.new()
-	if cfg.load(_coins_cfg_path()) != OK:
+	if cfg.load(p) != OK:
 		return false
 	var ar = _cfg_archive(cfg, true)
 	if not (ar is Dictionary):
@@ -588,27 +607,47 @@ func _write_cfg_coins(value: int) -> bool:
 	var next: Dictionary = (ar as Dictionary).duplicate(true)
 	next["coins"] = value
 	cfg.set_value("escape", "archive", next)
-	if cfg.save(_coins_cfg_path()) != OK:
+	if cfg.save(p) != OK:
 		return false
-	return _read_cfg_coins() == value
+	return _read_cfg_coins(p) == value
 
 func _coins_change(step: int, clear: bool) -> void:
-	# 单次动作：+step（每次点击 100）或清空为 0。档案页（运行中）与存档文件各自按当前值计算后写入。
+	# 单次动作：+step（每次点击 100）或清空为 0。
+	# 关卡内存档（player.build.progress）与对应档位的存档文件一起改，coins 与 revision 都保持原样：
+	# 游戏的 _persist 用 revision 做并发校验、写盘时以内存 archive 为准，所以内存必须一起改。
 	var did := []
-	var cur_live := _live_get_coins()
-	if cur_live >= 0:
-		var new_l: int = 0 if clear else cur_live + step
-		if new_l != cur_live:
-			_live_set_coins(new_l)
-			did.append("档案页 %d→%d" % [cur_live, new_l])
-	var cur_file := _read_cfg_coins()
-	if cur_file >= 0:
-		var new_f: int = 0 if clear else cur_file + step
-		if new_f != cur_file and _write_cfg_coins(new_f):
+	var live_new := {}          # bool(preset) -> 改后的值
+	for pr in _live_profiles():
+		var ar = pr.get("archive")
+		if not (ar is Dictionary) or not (ar as Dictionary).has("coins"):
+			continue
+		var old := int((ar as Dictionary)["coins"])
+		var new_v: int = 0 if clear else old + step
+		if new_v != old:
+			(ar as Dictionary)["coins"] = new_v
+			pr.set("archive", ar)
+			did.append("内存 %d→%d" % [old, new_v])
+		live_new[bool(pr.get("preset"))] = new_v
+	var had_live := not live_new.is_empty()
+	if live_new.is_empty():
+		live_new[false] = null   # 没有内存档时：只按文件当前值处理个人档
+	var seen_file := false
+	for preset in live_new.keys():
+		var path: String = _coins_cfg_path(bool(preset))
+		var cur: int = _read_cfg_coins(path)
+		if cur < 0:
+			continue
+		seen_file = true
+		var want: int
+		if live_new[preset] != null:
+			want = int(live_new[preset])      # 与内存一致
+		else:
+			want = 0 if clear else cur + step
+		if want != cur and _write_cfg_coins(want, path):
 			coins_writes += 1
-			did.append("存档 %d→%d" % [cur_file, new_f])
+			did.append("存档 %d→%d" % [cur, want])
 	var head := ("清空抽奖币" if clear else "抽奖币 +%d" % step)
-	if cur_live < 0 and cur_file < 0:
+	if not had_live and not seen_file:
 		msg = head + "：没有找到可修改的存档（进入档案页 / 开局后再试）"
 	elif did.is_empty():
 		msg = head + ("：已经是 0" if clear else "：未写入（存档可能不可写）")
@@ -1233,8 +1272,8 @@ func _refresh() -> void:
 		box_mark.set_pressed_no_signal(on_mark)
 	if lab_coins != null and is_instance_valid(lab_coins):
 		var live_c := _live_get_coins()
-		var file_c := _read_cfg_coins()
-		lab_coins.text = "档案页=%s ｜ 存档=%s ｜ 每次 +%d · 写文件 %d 次" % [
+		var file_c := _read_cfg_coins(_coins_cfg_path(_live_preset()))
+		lab_coins.text = "运行中=%s ｜ 存档=%s ｜ 每次 +%d · 写文件 %d 次" % [
 			("—" if live_c < 0 else str(live_c)), ("—" if file_c < 0 else str(file_c)),
 			COINS_STEP, coins_writes]
 	if lab_overdrive != null and is_instance_valid(lab_overdrive):
