@@ -140,8 +140,8 @@ py -3 -X utf8 src/make_selftest.py            # 生成 selftest/cosmetic_restrai
 ## 致谢与来源
 
 - **Nerou2** 与上游贡献者：游戏本体与 0.04 源码（GPL-3.0-only）。
-- **月光工坊（[@Annywer](https://github.com/Annywer)）· Moonlight ModForge**：仓库 [Annywer/mahou-shoujo-escape-godot · 分支 `feature/moonlight-modforge`](https://github.com/Annywer/mahou-shoujo-escape-godot/tree/feature/moonlight-modforge)，上游 PR [#3](https://github.com/Nerou2/mahou-shoujo-escape-godot/pull/3)，许可 GPL-3.0-only。本改版「月光工坊」控制台的命名、双页面板交互与部分素材/实现**借用、参考自月光工坊的 ModForge 及其独立模块**。详见 [`NOTICE.md`](NOTICE.md)。
-- **巧琳（[@qiaolin523](https://github.com/qiaolin523)）· gfactory_online04**：`new_mod/factory/moonlight_console/trainer.gd` 移植自、`new_mod/factory/cosmetic_restraints.gd` 交互结构参考自其《联机0.4 三合一工具箱》；原模块 manifest 未声明 license，已在此署名，详见 [`NOTICE.md`](NOTICE.md)。
+- **月光工坊（[@Annywer](https://github.com/Annywer)）· Moonlight ModForge**：仓库 [Annywer/mahou-shoujo-escape-godot · 分支 `feature/moonlight-modforge`](https://github.com/Annywer/mahou-shoujo-escape-godot/tree/feature/moonlight-modforge)，上游 PR [#3](https://github.com/Nerou2/mahou-shoujo-escape-godot/pull/3)，许可 GPL-3.0-only。本改版沿用其「月光工坊」命名，控制台 F8 双页面板的 **UI 风格与部分素材**借用/参考自月光工坊的 ModForge 面板。详见 [`NOTICE.md`](NOTICE.md)。
+- **巧琳（[@qiaolin523](https://github.com/qiaolin523)）· gfactory_online04**：**整个修改器页（第一个页签，`trainer.gd` 及其宿主接口）移植自**她的《联机0.4 三合一工具箱》（顺带移植，后由我们适配 0.03-fix4/0.04）；**拘束工坊页只借用了 UI 布局/交互框架**，其目录、内容、可用性判断与状态机均为我们重做。原模块 manifest 未声明 license，已在此署名，详见 [`NOTICE.md`](NOTICE.md)。
 - 社区模组作者：**@xinghuozhong**（K9 收押模组，[K9-MOD](https://github.com/xinghuozhong/K9-MOD)）、**@JunnyHUI**（Windows 便携存档、地图标记、屏幕水痕）。
 - 独立复核与部分修复由 OpenAI Codex（GPT）协助完成；第三方工具与许可（Godot Engine、GDRE Tools 等）归各自作者。
 
