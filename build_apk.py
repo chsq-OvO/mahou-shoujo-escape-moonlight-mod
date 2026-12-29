@@ -9,7 +9,7 @@ import sys
 import zipfile
 
 sys.stdout.reconfigure(encoding="utf-8")
-# Layout: <project>/_update_moonlight/build_apk.py; keep the build portable.
+# Layout: <project>/_update_0.04/build_apk.py; keep the build portable.
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "_update_0.04", "official_downloads", "MahouEscape-0.04-Android.apk")
 UPDATE = os.path.join(ROOT, "_update_0.04")
@@ -40,14 +40,26 @@ SCRIPTS = {
     "factory/factory.gdc": "factory.gdc",
     "factory/title_screen.gdc": "title_screen.gdc",
     "mods/k9/distribution.gdc": "distribution.gdc",
+    "player/escape_progress.gdc": "escape_progress.gdc",
+    "factory/run_state.gdc": "run_state.gdc",
+    "factory/save_menu.gdc": "save_menu.gdc",
+    "factory/talent_menu.gdc": "talent_menu.gdc",
+    "factory/escape_report.gdc": "escape_report.gdc",
+    "factory/save_transfer_test.gdc": "save_transfer_test.gdc",
 }
 REMAPS = {
     "factory/cosmetic_restraints.gd.remap": "cosmetic_restraints.gd.remap",
     "factory/moonlight_console/trainer.gd.remap": "trainer.gd.remap",
     "factory/moonlight_console/console_util.gd.remap": "console_util.gd.remap",
+    "factory/save_transfer_test.gd.remap": "save_transfer_test.gd.remap",
 }
-# New paths that do not exist in the official APK index (3 gdc + 3 remaps).
-NEW_GDC = {"factory/cosmetic_restraints.gdc", "factory/moonlight_console/trainer.gdc", "factory/moonlight_console/console_util.gdc"}
+# New paths that do not exist in the official APK index (4 gdc + 4 remaps).
+NEW_GDC = {
+    "factory/cosmetic_restraints.gdc",
+    "factory/moonlight_console/trainer.gdc",
+    "factory/moonlight_console/console_util.gdc",
+    "factory/save_transfer_test.gdc",
+}
 NEW_FILES = NEW_GDC | set(REMAPS)
 SIG_FILES = {"META-INF/MANIFEST.MF", "META-INF/FACTORY.SF", "META-INF/FACTORY.RSA"}
 EXPECTED_MTIME_NEW = (2026, 12, 27, 0, 0, 0)
@@ -126,6 +138,8 @@ def main():
     print("official sparse index checked:", len(base_entries), "entries; all sizes/md5 match")
 
     existing_targets = [rel for rel in SCRIPTS if rel in by_official]
+    assert len(SCRIPTS) == 24 and len(existing_targets) == 20
+    assert len(NEW_GDC) == len(REMAPS) == 4 and len(NEW_FILES) == 8
     assert set(existing_targets) == set(SCRIPTS) - NEW_GDC
     assert not (NEW_FILES & set(by_official)) and not (set(REMAPS) & set(by_official))
     print(f"existing official scripts to replace: {len(existing_targets)}; new gdc/remap files: {len(NEW_FILES)}")
@@ -189,7 +203,7 @@ def main():
         new_index = build_pck_dir(header_o, entries)
         h2, e2 = parse_pck_dir(new_index)
         assert h2 == header_o and e2 == entries
-        assert len(entries) == len(base_entries) + len(NEW_FILES) == 4525, len(entries)
+        assert len(entries) == len(base_entries) + len(NEW_FILES) == 4527, len(entries)
         replacements["assets/assets.sparsepck"] = new_index
         print(f"  [{variant}] sparse index: {len(entries)} entries, {len(new_index)} bytes")
         return replacements

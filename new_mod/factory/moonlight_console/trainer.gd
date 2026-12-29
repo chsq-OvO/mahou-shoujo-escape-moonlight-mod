@@ -531,16 +531,18 @@ func _live_profiles() -> Array:
 						out.append(pr)
 	return out
 
-func _live_preset() -> bool:
-	var pr = _run_progress()
-	if pr != null:
-		return bool(pr.get("preset"))
-	return false
+func _profile_slot(pr) -> int:
+	var id = pr.get("slot")
+	return int(id) if id is int else int(bool(pr.get("preset")))
 
-func _coins_cfg_path(preset := false) -> String:
+func _live_slot() -> int:
+	var pr = _run_progress()
+	return _profile_slot(pr) if pr != null else Progress.active_slot
+
+func _coins_cfg_path(slot: int = 0) -> String:
 	# 用游戏自己的路径解析：个人档 g2_escape_progress.cfg / 预设档 *_preset.cfg；
 	# Windows 正式版的存档目录（exe 同级 Saves 或 user://）也由 Progress.profile_prefix 选好。
-	return Progress.profile_path(Progress.storage_path, preset)
+	return Progress.profile_path(Progress.storage_path, slot)
 
 func _live_get_coins() -> int:
 	for pr in _live_profiles():
@@ -582,7 +584,7 @@ func _cfg_archive(cfg: ConfigFile, create: bool):
 	return fresh
 
 func _read_cfg_coins(path := "") -> int:
-	var p := path if path != "" else _coins_cfg_path(false)
+	var p := path if path != "" else _coins_cfg_path(_live_slot())
 	var cfg := ConfigFile.new()
 	if cfg.load(p) != OK:
 		return -1
@@ -597,7 +599,7 @@ func _read_cfg_coins(path := "") -> int:
 	return -1
 
 func _write_cfg_coins(value: int, path := "") -> bool:
-	var p := path if path != "" else _coins_cfg_path(false)
+	var p := path if path != "" else _coins_cfg_path(_live_slot())
 	var cfg := ConfigFile.new()
 	if cfg.load(p) != OK:
 		return false
@@ -616,7 +618,7 @@ func _coins_change(step: int, clear: bool) -> void:
 	# 关卡内存档（player.build.progress）与对应档位的存档文件一起改，coins 与 revision 都保持原样：
 	# 游戏的 _persist 用 revision 做并发校验、写盘时以内存 archive 为准，所以内存必须一起改。
 	var did := []
-	var live_new := {}          # bool(preset) -> 改后的值
+	var live_new := {}          # slot -> 改后的值
 	for pr in _live_profiles():
 		var ar = pr.get("archive")
 		if not (ar is Dictionary) or not (ar as Dictionary).has("coins"):
@@ -627,20 +629,20 @@ func _coins_change(step: int, clear: bool) -> void:
 			(ar as Dictionary)["coins"] = new_v
 			pr.set("archive", ar)
 			did.append("内存 %d→%d" % [old, new_v])
-		live_new[bool(pr.get("preset"))] = new_v
+		live_new[_profile_slot(pr)] = new_v
 	var had_live := not live_new.is_empty()
 	if live_new.is_empty():
-		live_new[false] = null   # 没有内存档时：只按文件当前值处理个人档
+		live_new[Progress.active_slot] = null   # 没有内存档时只处理当前档
 	var seen_file := false
-	for preset in live_new.keys():
-		var path: String = _coins_cfg_path(bool(preset))
+	for slot in live_new.keys():
+		var path: String = _coins_cfg_path(int(slot))
 		var cur: int = _read_cfg_coins(path)
 		if cur < 0:
 			continue
 		seen_file = true
 		var want: int
-		if live_new[preset] != null:
-			want = int(live_new[preset])      # 与内存一致
+		if live_new[slot] != null:
+			want = int(live_new[slot])      # 与内存一致
 		else:
 			want = 0 if clear else cur + step
 		if want != cur and _write_cfg_coins(want, path):
@@ -1272,7 +1274,7 @@ func _refresh() -> void:
 		box_mark.set_pressed_no_signal(on_mark)
 	if lab_coins != null and is_instance_valid(lab_coins):
 		var live_c := _live_get_coins()
-		var file_c := _read_cfg_coins(_coins_cfg_path(_live_preset()))
+		var file_c := _read_cfg_coins(_coins_cfg_path(_live_slot()))
 		lab_coins.text = "运行中=%s ｜ 存档=%s ｜ 每次 +%d · 写文件 %d 次" % [
 			("—" if live_c < 0 else str(live_c)), ("—" if file_c < 0 else str(file_c)),
 			COINS_STEP, coins_writes]

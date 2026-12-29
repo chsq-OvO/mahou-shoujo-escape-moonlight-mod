@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build the Moonlight-console 0.04 PC EXE by patching the verified official EXE.
-# Usage: bash build_pc.sh <compiled_dir> <output.exe> [--selftest <selftest_gdc>]
+# Usage: bash build_pc.sh <compiled_dir> <output.exe> [selftest <selftest_gdc>]
 set -euo pipefail
 # Resolve every asset relative to this checkout so the project can live under
 # any workspace path (including paths containing non-ASCII characters).
@@ -24,13 +24,14 @@ patch_one() {
 }
 
 ARGS=(--headless --pck-patch="$OFFICIAL_WIN")
-# Official-derived scripts (14 in the shared list + cosmetic_restraints) plus
-# the 3 self-written helpers further below. mods/k9/distribution.gd is the
-# 18th script: an official 0.04 file patched with the appearance-shield preflight.
+# 20 official replacements and the new transfer panel. The other three
+# additions below include the optional selftest override for the workshop.
 for rel in player/body_parts player/player player/inventory player/talent_build \
   factory/command_panel factory/portrait_panel factory/hook_trial factory/struggle_trial \
   factory/foot_placement factory/inventory_bar factory/save_slots factory/pause_menu \
-  factory/factory factory/title_screen mods/k9/distribution; do
+  factory/factory factory/title_screen mods/k9/distribution \
+  player/escape_progress factory/run_state factory/save_menu factory/talent_menu \
+  factory/escape_report factory/save_transfer_test; do
   base=$(basename "$rel")
   patch_one "$BASE_WIN/$COMP/$base.gdc" "$rel.gdc"
 done
@@ -44,6 +45,7 @@ patch_one "$BASE_WIN/$COMP/trainer.gdc" "factory/moonlight_console/trainer.gdc"
 patch_one "$BASE_WIN/$COMP/trainer.gd.remap" "factory/moonlight_console/trainer.gd.remap"
 patch_one "$BASE_WIN/$COMP/console_util.gdc" "factory/moonlight_console/console_util.gdc"
 patch_one "$BASE_WIN/$COMP/console_util.gd.remap" "factory/moonlight_console/console_util.gd.remap"
+patch_one "$BASE_WIN/$COMP/save_transfer_test.gd.remap" "factory/save_transfer_test.gd.remap"
 ARGS+=(--embed="$OFFICIAL_WIN" "--output=$OUT")
 "$GDRE" "${ARGS[@]}" > "$BASE/logs/patch_pc.log" 2>&1
 tr '\r' '\n' < "$BASE/logs/patch_pc.log" | grep -Ei 'Patched PCK|ERROR' | grep -v certificate | tail -4

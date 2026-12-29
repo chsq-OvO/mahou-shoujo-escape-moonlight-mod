@@ -14,6 +14,8 @@ const expected = [
   'inventory_bar.gdc', 'pause_menu.gdc', 'player.gdc', 'portrait_panel.gdc',
   'save_slots.gdc', 'struggle_trial.gdc', 'talent_build.gdc', 'trainer.gdc',
   'factory.gdc', 'title_screen.gdc', 'distribution.gdc',
+  'escape_progress.gdc', 'escape_report.gdc', 'run_state.gdc',
+  'save_menu.gdc', 'save_transfer_test.gdc', 'talent_menu.gdc',
 ];
 
 fs.rmSync(outDir, { recursive: true, force: true });

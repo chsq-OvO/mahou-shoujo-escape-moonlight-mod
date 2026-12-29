@@ -711,11 +711,12 @@ func _run_selftest() -> void:
 	_check(float(p.overdrive_left) >= 59.0, "trainer extra: overdrive starts")
 	trainer._set_overdrive(false)
 	_check(float(p.overdrive_left) == 0.0, "trainer extra: overdrive off clears timer")
-	_check(trainer._coins_cfg_path() is String and trainer._read_cfg_coins() is int, "trainer coin helpers resolve the game's own profile save path")
+	var coin_slot: int = trainer._live_slot()
+	var coin_path: String = trainer._coins_cfg_path(coin_slot)
+	_check(coin_slot == TrainerScript.Progress.active_slot and coin_path == TrainerScript.Progress.profile_path(TrainerScript.Progress.storage_path, coin_slot) and trainer._read_cfg_coins(coin_path) is int, "trainer coin helpers resolve the active slot save path")
 	# 抽奖币：单次 +100（不再是 99999 的开关），可清空为 0；内存档（结算源）与存档文件都要改。跑完还原
-	var coin_path: String = trainer._coins_cfg_path()
 	var coin_raw: PackedByteArray = FileAccess.get_file_as_bytes(coin_path)
-	var coins_before: int = trainer._read_cfg_coins()
+	var coins_before: int = trainer._read_cfg_coins(coin_path)
 	var coin_run = trainer._run_progress()
 	var live_before: int = -1
 	if coin_run != null:
@@ -724,11 +725,11 @@ func _run_selftest() -> void:
 	_check(coin_run != null, "trainer coin card can see the in-run progress (player.build.progress)")
 	_check(trainer.EXTRA_UI.has("coins") and str(trainer.EXTRA_UI["coins"]["action"].text) == "+100" and str(trainer.EXTRA_UI["coins"]["clear"].text) == "清空", "trainer coin card exposes +100 and clear buttons")
 	trainer._coins_change(100, false)
-	_check(trainer._read_cfg_coins() == coins_before + 100 and coin_run != null and int(coin_run.get("archive")["coins"]) == live_before + 100, "trainer coin card: one press adds 100 to both save file and in-run progress (not 99999)")
+	_check(trainer._read_cfg_coins(coin_path) == coins_before + 100 and coin_run != null and int(coin_run.get("archive")["coins"]) == live_before + 100, "trainer coin card: one press adds 100 to both save file and in-run progress (not 99999)")
 	trainer._coins_change(100, false)
-	_check(trainer._read_cfg_coins() == coins_before + 200 and coin_run != null and int(coin_run.get("archive")["coins"]) == live_before + 200, "trainer coin card: repeated presses stack +100 each")
+	_check(trainer._read_cfg_coins(coin_path) == coins_before + 200 and coin_run != null and int(coin_run.get("archive")["coins"]) == live_before + 200, "trainer coin card: repeated presses stack +100 each")
 	trainer._coins_change(0, true)
-	_check(trainer._read_cfg_coins() == 0 and coin_run != null and int(coin_run.get("archive")["coins"]) == 0, "trainer coin card: clear resets coins to 0 (in-run progress and save file)")
+	_check(trainer._read_cfg_coins(coin_path) == 0 and coin_run != null and int(coin_run.get("archive")["coins"]) == 0, "trainer coin card: clear resets coins to 0 (in-run progress and save file)")
 	if coin_run != null:
 		var live_ar2: Dictionary = coin_run.get("archive")
 		live_ar2["coins"] = live_before

@@ -1,0 +1,516 @@
+extends RefCounted
+
+const Bonus := preload("res://player/escape_bonus.gd")
+const Skills := preload("res://player/skills.gd")
+const Remote := preload("res://items/remote.gd")
+const Inventory := preload("res://player/inventory.gd")
+const Pool := preload("res://player/star_pool.gd")
+const Terms := preload("res://factory/terms.gd")
+const MEDALS := [20,30,40,50,60,70,80,90,100]
+const INITIAL := 12
+const ATTRIBUTE_CAP := 10
+const EXTRA_SPELL_CAP := 3
+const SPELL_SLOT_PRICE := 2
+const MAXIMUM := 3 * ATTRIBUTE_CAP + Skills.MAX_EXTRA + EXTRA_SPELL_CAP * SPELL_SLOT_PRICE
+const ESCAPE_XP := 1
+const IRON_COINS := 10
+# Store hundredths, so even a single low-tier file keeps its full alert bonus.
+const PER_LEVEL := 1000
+# Count only permanent purchases. Exchanged points can be refunded.
+const MAX_LEVEL := 1 + MAXIMUM - INITIAL
+const LIMIT := (MAX_LEVEL - 1) * PER_LEVEL
+# 0.03 shipped with g2_. Some local revision builds used v0.03_ instead.
+static func _save_file(file: String) -> bool:
+	return file.ends_with(".cfg") or file.ends_with(".sav") or file.ends_with(".sav.bak")
+
+static func select_prefix(files: PackedStringArray, folder := "user://", fallback := "g2_") -> String:
+	var revision := false
+	for file in files:
+		if not _save_file(file): continue
+		if file.begins_with("g2_"): return folder.path_join("g2_")
+		if file.begins_with("v0.03_"): revision = true
+	if revision: return folder.path_join("v0.03_")
+	return "" if fallback.is_empty() else folder.path_join(fallback)
+
+static func _writable(folder: String) -> bool:
+	var path := folder.path_join(".save_probe_%d_%d" % [OS.get_process_id(),Time.get_ticks_usec()])
+	var probe := FileAccess.open(path,FileAccess.WRITE)
+	if not probe: return false
+	probe.store_8(1)
+	probe.close()
+	return DirAccess.remove_absolute(path) == OK
+
+# Copy only into a fresh save set. Never remove the original or merge two profiles.
+static func _copy_profile(files: PackedStringArray, source: String, folder: String) -> bool:
+	var copied: Array[String] = []
+	for file in files:
+		if not _save_file(file) or not file.begins_with(source.get_file()): continue
+		var src := source.get_base_dir().path_join(file)
+		var dst := folder.path_join(file)
+		if not FileAccess.file_exists(dst):
+			copied.append(dst)
+			if DirAccess.copy_absolute(src,dst) == OK and FileAccess.get_sha256(src) == FileAccess.get_sha256(dst):
+				continue
+		for path in copied: DirAccess.remove_absolute(path)
+		return false
+	return not copied.is_empty()
+
+static func windows_prefix(home: String, folder: String, writable := _writable) -> String:
+	var files := DirAccess.get_files_at(home)
+	var existing := select_prefix(files,home,"")
+	var has_folder := DirAccess.dir_exists_absolute(folder)
+	var portable := select_prefix(DirAccess.get_files_at(folder),folder,"") if has_folder else ""
+	if not portable.is_empty() and writable.call(folder): return portable
+	var local := home.path_join("g2_") if existing.is_empty() else existing
+	if not existing.is_empty() and writable.call(home): return existing
+	if not portable.is_empty(): return portable
+	if not has_folder:
+		if existing.is_empty() and writable.call(home): return local
+		if DirAccess.make_dir_absolute(folder) != OK: return local
+	if not writable.call(folder): return local
+	if existing.is_empty(): return folder.path_join("g2_")
+	return folder.path_join(existing.get_file()) if _copy_profile(files,existing,folder) else existing
+
+static func _profile_prefix() -> String:
+	if OS.has_feature("windows") and OS.has_feature("public_release"):
+		return windows_prefix("user://",OS.get_executable_path().get_base_dir().path_join("Saves"))
+	return select_prefix(DirAccess.get_files_at("user://"))
+
+static var profile_prefix := _profile_prefix()
+static var storage_path := profile_prefix + "escape_progress.cfg"
+const MAX_SLOT := 4
+static var active_slot: int = 0
+
+static func saves_root() -> String:
+	return profile_prefix.get_base_dir()
+
+static func slot_name(id: int) -> String:
+	if id == 0: return "个人档"
+	if id == 1: return "预设档"
+	return "槽位 %d" % id
+
+# A bool from old callers maps to 0/1. A transaction always keeps its own slot.
+static func profile_path(path: String, selected = active_slot) -> String:
+	var id: int = int(selected)
+	if id == 0: return path
+	if id == 1: return path.get_basename() + "_preset.cfg"
+	if id < 2 or id > MAX_SLOT: return ""
+	var folder: String = saves_root().path_join("slot%d" % id)
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))
+	return folder.path_join(path.get_file())
+
+static func slot_exists(id: int) -> bool:
+	if id == 0 or id == 1: return true
+	if id < 2 or id > MAX_SLOT: return false
+	var folder: String = saves_root().path_join("slot%d" % id)
+	return FileAccess.file_exists(folder.path_join(storage_path.get_file()))
+
+static func list_slots() -> Array[int]:
+	var ids: Array[int] = [0, 1]
+	for folder in DirAccess.get_directories_at(saves_root()):
+		if not folder.begins_with("slot") or folder.length() > 6: continue
+		var id: int = folder.substr(4).to_int()
+		if id >= 2 and id <= MAX_SLOT and folder == "slot%d" % id and slot_exists(id):
+			ids.append(id)
+	ids.sort()
+	return ids
+
+static func next_free_slot() -> int:
+	var root_dir: DirAccess = DirAccess.open(saves_root())
+	if not root_dir: return -1
+	for id in range(2, MAX_SLOT + 1):
+		var name: String = "slot%d" % id
+		if root_dir.file_exists(name): continue
+		if not root_dir.dir_exists(name): return id
+		if OS.has_feature("windows") and root_dir.is_link(name): continue
+		var folder: DirAccess = DirAccess.open(saves_root().path_join(name))
+		if folder:
+			folder.include_hidden = true
+			if folder.get_files().is_empty() and folder.get_directories().is_empty(): return id
+	return -1
+
+var slot: int
+var preset: bool:
+	get: return slot == 1
+var credit := 0
+var run_id := ""
+var _awards := {}
+var _settlements := {}
+var _best_danger := Vector2i(-1,-1)
+var _cleared_terms := {}
+
+func _record_clear(row: Dictionary) -> void:
+	var mode := int(row.get("hard",false)==true)
+	_best_danger[mode] = maxi(_best_danger[mode],Terms.settlement_danger(row))
+	var terms = row.get("terms")
+	if Terms.valid(terms):
+		for key in terms:
+			_cleared_terms[key] = maxi(_cleared_terms.get(key,0),terms[key])
+
+func _index_clears() -> void:
+	if _best_danger.x>=0: return
+	_best_danger = Vector2i.ZERO
+	for id in _settlements:
+		if _awards.has(id) and _settlements[id] is Dictionary:
+			_record_clear(_settlements[id])
+
+func best_danger(hard := false) -> int:
+	_index_clears()
+	return _best_danger[int(hard)]
+
+func cleared_term_level(key: String) -> int:
+	_index_clears()
+	return _cleared_terms.get(key,0)
+
+func medal_limit(hard := false) -> int:
+	return medal_tier(best_danger(true) if hard else maxi(best_danger(),best_danger(true)))
+
+func medal_number(tier: int, hard := false) -> int:
+	return maxi(tier,best_danger(hard)) if tier==MEDALS.back() else tier
+
+static func medal_tier(score: int) -> int:
+	for i in range(MEDALS.size()-1,-1,-1):
+		if score>=MEDALS[i]: return MEDALS[i]
+	return 0
+
+func medal_mode() -> bool:
+	return archive.get("medal_mode",false)==true
+
+func worn_medal(hard := false) -> int:
+	var tier = archive.get("hard_medal" if hard else "medal",0)
+	return tier if tier is int and tier in MEDALS and tier<=medal_limit(hard) else 0
+
+func wear_medal(tier: int, hard := false) -> bool:
+	if tier!=0 and (tier not in MEDALS or tier>medal_limit(hard)): return false
+	var next := archive.duplicate()
+	next.medal = worn_medal(false) if hard else tier
+	next.hard_medal = tier if hard else worn_medal(true)
+	next.medal_mode = hard
+	return _commit(next,tapes)
+
+func settled_runs() -> Array:
+	var ids := _awards.keys()
+	# ConfigFile serializes dictionary keys in lexical order.
+	ids.sort_custom(func(a,b): return _sequence(a) > _sequence(b))
+	return ids
+
+func _sequence(id: String) -> int:
+	var row = _settlements.get(id)
+	return row.order if row is Dictionary and row.get("order") is int else 0
+
+func settlement(id: String) -> Dictionary:
+	var data = _settlements.get(id)
+	var row: Dictionary = data.duplicate(true) if data is Dictionary else {}
+	row["xp"] = _awards.get(id,0)
+	row["tapes"] = _tape_awards.get(id,{}).duplicate()
+	return row
+var tapes := {}
+var _tape_awards := {}
+var archive := Pool.initial()
+var readable := true
+
+func skill_level(id: StringName) -> int:
+	return Skills.level(tapes.get(id,0),id)
+
+func gains(carried: Dictionary) -> Dictionary:
+	var prior: Dictionary = _tape_awards.get(run_id,{})
+	var result := {}
+	for id in carried:
+		var count: int = carried[id] - prior.get(id,0)
+		if count > 0: result[id] = count
+	return result
+
+# All slots from one run share the highest payout already credited.
+func unclaimed(amount: int) -> int:
+	return maxi(0, amount - _awards.get(run_id, 0))
+
+var level: int:
+	get: return level_at(credit)
+var budget: int:
+	get: return capacity(credit)
+
+class Cargo:
+	var bonus: Bonus
+	var custody_count := 0
+	var recordings := {}
+	var supplies := {}
+	var supply_samples := {}
+	var relics := []
+	var tiers := [0, 0, 0]
+	var count := 0
+	var score := 0
+	var held_card := false
+	var stored_card := false
+	var thigh_card := false
+
+	func _init(inventory: Inventory, exit_code: StringName) -> void:
+		var hands := Inventory.Slot.size()
+		for i in Inventory.THIGH_START + inventory.thighs.size():
+			var item := inventory.drag_item(i)
+			if not item: continue
+			if item.has_key(exit_code):
+				if i < hands: held_card = true
+				elif Inventory.is_thigh(i): thigh_card = true
+				else: stored_card = true
+			if item.relic != Inventory.Item.Relic.NONE or (item is Remote and item.rarity == Inventory.Item.Rarity.RARE):
+				relics.append(item)
+			elif item.supply_id and item.remaining_uses > 0:
+				var key := Pool.stock_key(item.supply_id,item.uses_spent,item.last_pick_use)
+				supply_samples[key] = item
+				supplies[key] = supplies.get(key,0) + item.quantity
+			if item.recording_id:
+				for tape in item.stack_items():
+					if Skills.NAMES.has(tape.recording_id):
+						recordings[tape.recording_id] = recordings.get(tape.recording_id,0) + 1
+			for file in item.documents():
+				tiers[file.tier - 1] += 1
+				count += 1
+				score += file.tier
+
+	func earned(alert: int) -> int:
+		return (ESCAPE_XP + score) * (100 + clampi(alert, 0, 100))
+
+static func level_at(amount: int) -> int:
+	return 1 + floori(float(clampi(amount, 0, LIMIT)) / PER_LEVEL)
+
+static func capacity(amount: int) -> int:
+	return INITIAL + level_at(amount) - 1
+
+static func xp_label(amount: int) -> String:
+	if level_at(amount) == MAX_LEVEL: return "已满级"
+	return "%s / %s" % [format_credit(amount % PER_LEVEL), format_credit(PER_LEVEL)]
+
+static func format_credit(amount: int) -> String:
+	return String.num(amount / 100.0, 2).trim_suffix(".0")
+
+func _init(selected = active_slot) -> void:
+	slot = int(selected)
+	var amount := _read()
+	readable = amount >= 0
+	if readable: credit = amount
+
+func _starter() -> void:
+	for id in Skills.COMMON: tapes[id] = Skills.thresholds(id)[1]
+	for id in Skills.UNCOMMON: tapes[id] = Skills.thresholds(id)[0]
+	archive.vouchers = 3
+	archive.coins = 80
+	credit = 17 * PER_LEVEL
+
+func _read() -> int:
+	var config := ConfigFile.new()
+	var error := config.load(profile_path(storage_path,slot))
+	if error == ERR_FILE_NOT_FOUND:
+		# Revision players could save a build or run before their first settlement.
+		if slot == 1 or storage_path.get_file() == "v0.03_escape_progress.cfg": _starter()
+		return credit
+	if error != OK: return -1
+	var awards = config.get_value("escape", "awards", {})
+	if not awards is Dictionary: return -1
+	var totals = config.get_value("escape","tapes",{})
+	var history = config.get_value("escape","tape_awards",{})
+	if not totals is Dictionary or not history is Dictionary: return -1
+	for id in totals:
+		if not totals[id] is int or totals[id] < 0: return -1
+	for row in history.values():
+		if not row is Dictionary: return -1
+		for amount in row.values():
+			if not amount is int or amount < 0: return -1
+	var stored = config.get_value("escape","archive",Pool.initial())
+	if stored is Dictionary:
+		if not stored.has("common_vouchers"): stored.common_vouchers = 0
+		if not stored.has("santa_hat"): stored.santa_hat = Pool.Hat.UNCLAIMED
+	if not Pool.valid(stored): return -1
+	archive = stored
+	tapes = totals
+	_tape_awards = history
+	_awards = awards
+	var saved = config.get_value("escape","settlements",{})
+	if saved is Dictionary: _settlements = saved
+	# Resolve the legacy shared slot before a new settlement can change its provenance.
+	if archive.has("medal") and not archive.has("medal_mode"):
+		var tier = archive.medal
+		var hard: bool = tier is int and tier in MEDALS and tier<=best_danger(true) and (tier>best_danger() or (tier==MEDALS.back() and best_danger(true)>best_danger()))
+		archive.medal_mode = hard
+		if hard:
+			archive.hard_medal = tier
+			archive.medal = 0
+	var amount = config.get_value("escape", "credit", -1)
+	return amount if amount is int and amount >= 0 and amount <= LIMIT else -1
+
+# Use the escape bonus first, then whole files from lowest to highest grade.
+func conversion(cargo: Cargo, alert: int) -> Array:
+	if not new_cargo(): return [0,0,0]
+	var rate := 100 + clampi(alert,0,100)
+	var need := maxi(0,LIMIT - credit - ESCAPE_XP * rate)
+	var spare := cargo.tiers.duplicate()
+	for i in 3:
+		var unit := (i+1) * rate
+		var used := mini(spare[i],ceili(float(need)/unit))
+		spare[i] -= used
+		need = maxi(0,need-used*unit)
+	return spare
+
+static func custody_percent(count: int) -> int:
+	return 100 + mini(count,5) * 10
+
+static func escape_coins(gross: int) -> int:
+	var middle := clampi(gross-70,0,60)
+	var tail := maxi(0,gross-130)
+	return mini(gross,70) + floori(middle*0.5 + tail*0.2)
+
+func coin_reward(cargo: Cargo, alert: int) -> Dictionary:
+	var spare := conversion(cargo,alert)
+	var bonus := floori(clampi(alert,0,100)/10.0) if new_cargo() else 0
+	var total := bonus + (cargo.relics.size() * Pool.RATES[2] if new_cargo() else 0)
+	for i in 3: total += spare[i] * Pool.RATES[i]
+	var extra := cargo.bonus.coins if cargo.bonus and new_cargo() else 0
+	total += extra
+	# Apply once to the shipment. Rounding each source separately loses coins.
+	var rate := custody_percent(cargo.custody_count)
+	var payout := floori(total * rate / 100.0)
+	var paid := escape_coins(payout)
+	return {"spare":spare,"alert":bonus,"total":paid,"bound":extra,
+		"custody_bonus":payout-total,"gross_coins":payout}
+
+# One physical shipment per run across all its save slots.
+func new_cargo() -> bool:
+	return not _awards.has(run_id)
+
+func bank(target: int, carried := {}, cargo: Cargo = null, alert := 0, summary := {}) -> bool:
+	if target < credit or target > LIMIT: return false
+	var added := gains(carried)
+	var first := cargo != null and new_cargo()
+	if target == credit and added.is_empty() and not first: return true
+	var next := archive.duplicate(true)
+	var awards := _awards.duplicate()
+	if not run_id.is_empty():
+		awards[run_id] = awards.get(run_id,0) + target - credit
+	if first:
+		next.coins += coin_reward(cargo,alert).total
+		for key in cargo.supplies:
+			next.stock[key] = next.stock.get(key,0) + cargo.supplies[key]
+	var totals := tapes.duplicate()
+	var history := _tape_awards.duplicate()
+	var row: Dictionary = history.get(run_id,{}).duplicate()
+	for id in added:
+		if not Skills.NAMES.has(id): return false
+		Pool.add_tape(next,totals,id,added[id])
+		row[id] = carried[id]
+	if not row.is_empty(): history[run_id] = row
+	var records := _settlements.duplicate()
+	if not run_id.is_empty() and not summary.is_empty():
+		if first:
+			var snapshot := summary.duplicate(true)
+			snapshot["danger"] = Terms.settlement_danger(summary,true)
+			snapshot["order"] = awards.size()
+			records[run_id] = snapshot
+		elif records.has(run_id) and records[run_id] is Dictionary:
+			# Replays credit only the difference. Preserve the original shipment and level.
+			var record: Dictionary = records[run_id].duplicate()
+			var extras: Array = record.get("extras",[]).duplicate()
+			extras.append([summary.date,target-credit,added])
+			record["extras"] = extras
+			records[run_id] = record
+	if not _commit(next,totals,target,awards,history,records): return false
+	if first and not summary.is_empty() and not run_id.is_empty() and _best_danger.x>=0:
+		_record_clear(records[run_id])
+	return true
+
+# Award the boss separately from the evacuation shipment. All saves share run_id.
+func defeat_iron() -> int:
+	if run_id.is_empty(): return -1
+	var history := _tape_awards.duplicate(true)
+	var row: Dictionary = history.get(run_id,{})
+	if row.has(&"miracle"): return 0
+	var next := archive.duplicate(true)
+	var totals := tapes.duplicate()
+	var extra := Pool.add_tape(next,totals,&"miracle",1)
+	next.coins += IRON_COINS
+	row[&"miracle"] = 1
+	history[run_id] = row
+	if not _commit(next,totals,credit,_awards,history): return -1
+	return 4 if extra else skill_level(&"miracle")
+
+func draw_prizes(count: int) -> Array:
+	if count not in [1,10] or archive.coins < count: return []
+	var next := archive.duplicate(true)
+	var totals := tapes.duplicate()
+	next.coins -= count
+	var results := []
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	for i in count:
+		var prize := Pool.roll(next,rng)
+		Pool.grant(next,totals,prize)
+		results.append(prize.duplicate())
+	return results if _commit(next,totals) else []
+
+var wears_santa_hat: bool:
+	get: return archive.santa_hat == Pool.Hat.ON
+
+func toggle_santa_hat() -> bool:
+	if archive.draws < Pool.HAT_DRAWS: return false
+	var next := archive.duplicate(true)
+	next.santa_hat = Pool.Hat.OFF if archive.santa_hat == Pool.Hat.ON else Pool.Hat.ON
+	return _commit(next,tapes)
+
+func choose(id: StringName, voucher: bool) -> bool:
+	if id == &"miracle": return false
+	if not Skills.NAMES.has(id) or skill_level(id) == 3: return false
+	var group := Skills.group(id)
+	var next := archive.duplicate(true)
+	if voucher:
+		if not Pool.VOUCHER_KEYS.has(group): return false
+		var key: String = Pool.VOUCHER_KEYS[group]
+		if next[key] < 1: return false
+		next[key] -= 1
+	else:
+		if next.shards[group] < 2: return false
+		next.shards[group] -= 2
+	var totals := tapes.duplicate()
+	Pool.add_tape(next,totals,id,1)
+	return _commit(next,totals)
+
+func withdraw(keys: Array, magic: int) -> bool:
+	if keys.is_empty() or keys.size() > Inventory.pocket_capacity(magic): return false
+	var next := archive.duplicate(true)
+	for key in keys:
+		if keys.count(key) > Pool.pack_limit(archive.stock,key): return false
+		next.stock[key] -= 1
+		if next.stock[key] == 0: next.stock.erase(key)
+	return _commit(next,tapes)
+
+# Commit pity, rewards, and costs in a single replacement. An older window
+# or a failed write must not rewind another successful transaction.
+func _commit(next: Dictionary, totals: Dictionary, target := credit, awards := _awards, history := _tape_awards, records := _settlements) -> bool:
+	if not _persist(next,totals,target,awards,history,records): return false
+	archive = next
+	_settlements = records
+	_awards = awards
+	tapes = totals
+	_tape_awards = history
+	credit = target
+	return true
+
+func _persist(next: Dictionary, totals: Dictionary, target: int, awards: Dictionary, history: Dictionary, records: Dictionary) -> bool:
+	var disk = get_script().new(slot)
+	if not readable or not disk.readable or disk.credit != credit or disk.archive.revision != archive.revision: return false
+	next.revision += 1
+	var config := ConfigFile.new()
+	config.set_value("escape","credit",target)
+	config.set_value("escape","awards",awards)
+	config.set_value("escape","tapes",totals)
+	config.set_value("escape","tape_awards",history)
+	config.set_value("escape","archive",next)
+	config.set_value("escape","settlements",records)
+	var path := profile_path(storage_path,slot)
+	var temp := path + ".%d.tmp" % OS.get_process_id()
+	if config.save(temp) != OK: return false
+	var written := ConfigFile.new()
+	if written.load(temp) != OK or written.get_value("escape","archive",{}) != next or written.get_value("escape","settlements",{}) != records:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp))
+		return false
+	if DirAccess.rename_absolute(ProjectSettings.globalize_path(temp), ProjectSettings.globalize_path(path)) != OK:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp))
+		return false
+	return true

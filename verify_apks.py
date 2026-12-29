@@ -2,7 +2,7 @@
 # Compares every entry against the verified official APK and the converted GDC.
 import hashlib, os, struct, sys, zipfile
 sys.stdout.reconfigure(encoding="utf-8")
-# Layout: <project>/_update_moonlight/verify_apks.py; keep the check portable.
+# Layout: <project>/_update_0.04/verify_apks.py; keep the check portable.
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "_update_0.04", "official_downloads", "MahouEscape-0.04-Android.apk")
 UPDATE = os.path.join(ROOT, "_update_0.04")
@@ -18,12 +18,24 @@ MOD_GDC = {
     "assets/factory/moonlight_console/trainer.gdc", "assets/factory/moonlight_console/console_util.gdc",
     "assets/factory/factory.gdc", "assets/factory/title_screen.gdc",
     "assets/mods/k9/distribution.gdc",
+    "assets/player/escape_progress.gdc",
+    "assets/factory/run_state.gdc",
+    "assets/factory/save_menu.gdc",
+    "assets/factory/talent_menu.gdc",
+    "assets/factory/escape_report.gdc",
+    "assets/factory/save_transfer_test.gdc",
 }
-NEW_GDC = {"assets/factory/cosmetic_restraints.gdc", "assets/factory/moonlight_console/trainer.gdc", "assets/factory/moonlight_console/console_util.gdc"}
+NEW_GDC = {
+    "assets/factory/cosmetic_restraints.gdc",
+    "assets/factory/moonlight_console/trainer.gdc",
+    "assets/factory/moonlight_console/console_util.gdc",
+    "assets/factory/save_transfer_test.gdc",
+}
 REMAPS = {
     "assets/factory/cosmetic_restraints.gd.remap": b'[remap]\n\npath="res://factory/cosmetic_restraints.gdc"\n',
     "assets/factory/moonlight_console/trainer.gd.remap": b'[remap]\n\npath="res://factory/moonlight_console/trainer.gdc"\n',
     "assets/factory/moonlight_console/console_util.gd.remap": b'[remap]\n\npath="res://factory/moonlight_console/console_util.gdc"\n',
+    "assets/factory/save_transfer_test.gd.remap": b'[remap]\n\npath="res://factory/save_transfer_test.gdc"\n',
 }
 NEW = NEW_GDC | set(REMAPS)
 MOD = MOD_GDC | set(REMAPS) | {"assets/assets.sparsepck"}
@@ -65,6 +77,8 @@ assert len(src_set) == len(src_names) and SIG <= src_set
 expected_names = (src_set - SIG) | NEW
 hdr, idx = parse_dir(zs.read("assets/assets.sparsepck"))
 assert len(idx) == 4519
+assert len(MOD_GDC) == 24 and len(NEW_GDC) == len(REMAPS) == 4
+assert len(NEW) == 8 and not NEW.intersection(src_set)
 src_by = {p: (ofs, size, md5, fl) for p, ofs, size, md5, fl in idx}
 print(f"official: {len(src_names)} zip entries, {len(idx)} sparse-index entries")
 
@@ -84,7 +98,7 @@ for variant in ("coexist",):
         assert expected_names <= set(names), sorted(expected_names - set(names))[:5]
         # index
         h2, idx2 = parse_dir(z.read("assets/assets.sparsepck"))
-        assert h2 == hdr and len(idx2) == 4525, len(idx2)
+        assert h2 == hdr and len(idx2) == len(idx) + len(NEW) == 4527, len(idx2)
         by = {p: (ofs, size, md5, fl) for p, ofs, size, md5, fl in idx2}
         assert len(by) == len(idx2)
         for p, ofs, size, md5, fl in idx2:
@@ -95,6 +109,7 @@ for variant in ("coexist",):
         assert set(src_by) <= set(by)
         changed = sorted(p for p, old in src_by.items() if by[p] != old)
         expected_changed = sorted(p[len("assets/"):] for p in MOD_GDC if p not in NEW_GDC)
+        assert len(changed) == len(expected_changed) == 20
         assert changed == expected_changed, (changed, expected_changed)
         # gdc bytes / remaps / untouched official entries
         for p in sorted(MOD_GDC):
@@ -116,5 +131,5 @@ for variant in ("coexist",):
         man, arsc = z.read("AndroidManifest.xml"), z.read("resources.arsc")
         assert "org.mahou.escape.factory".encode("utf-16le") not in man and man.count("org.mahou.escape.modpack".encode("utf-16le")) == 3
         assert "逃出地下工厂".encode("utf-16le") not in arsc and arsc.count("地下工厂改版".encode("utf-16le")) == 42
-        print(f"   index 4525; gdc {len(MOD_GDC)} exact; remaps {len(REMAPS)}; unchanged bytes {compared}; coexist manifest/arsc OK; extra sig entries {len(extra_sig)}")
+        print(f"   index 4527; replaced {len(changed)}; added {len(NEW)}; gdc {len(MOD_GDC)} exact; remaps {len(REMAPS)}; unchanged bytes {compared}; coexist manifest/arsc OK; extra sig entries {len(extra_sig)}")
 print("ALL ANDROID STATIC CHECKS PASSED (coexist unsigned+signed)")

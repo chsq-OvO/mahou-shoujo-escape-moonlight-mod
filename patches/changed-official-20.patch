@@ -1,8 +1,400 @@
+diff --git a/factory/command_panel.gd b/factory/command_panel.gd
+--- a/factory/command_panel.gd
++++ b/factory/command_panel.gd
+@@ -33,6 +33,7 @@
+ var bead_view := preload("res://factory/bead_view.gd").new()
+ var portrait := Portrait.new()
+ var portrait_flip := Button.new()
++var portrait_zoom := Button.new()
+ var opacity_rail := Control.new()
+ var suit_slider := VSlider.new()
+ var blindfold_slider := VSlider.new()
+@@ -40,6 +41,22 @@
+ var portrait_back_slot: StringName
+ var _before_preview_slot: StringName
+ var _before_preview_facing := Portrait.Facing.AUTO
++var portrait_view: Control
++var portrait_view_layer: CanvasLayer
++var big_clip: Control
++var portrait_big := Portrait.new()
++var big_title := Label.new()
++var big_turn := Button.new()
++var big_rotate := Button.new()
++var big_zoom_out := Button.new()
++var big_zoom_in := Button.new()
++var big_zoom_label := Label.new()
++var big_close := Button.new()
++var big_zoom := 1.6
++var big_rotated := false
++const BIG_ZOOM_MIN := 1.0
++const BIG_ZOOM_MAX := 2.8
++const BIG_ZOOM_STEP := 0.3
+ var anatomy := Panel.new()
+ var anatomy_list := VBoxContainer.new()
+ var worn_grid := preload("res://factory/worn_grid.gd").new()
+@@ -192,15 +209,25 @@
+ 	_surface(side, Style.Ocean)
+ 	add_child(portrait)
+ 	add_child(portrait_flip)
++	add_child(portrait_zoom)
+ 	_button(portrait_flip, "")
+ 	portrait_flip.icon = Gear.texture(Gear.Mark.TURN)
+ 	portrait_flip.add_theme_constant_override("icon_max_width",24)
+ 	portrait_flip.hide()
+ 	portrait_flip.pressed.connect(_flip_portrait)
++	_button(portrait_zoom, "放大")
++	portrait_zoom.custom_minimum_size = Vector2(68, 34)
++	portrait_zoom.z_index = 12
++	portrait_zoom.tooltip_text = "放大查看主角立绘（可单独转向、旋转和缩放）"
++	portrait_zoom.accessibility_name = portrait_zoom.tooltip_text
++	portrait_zoom.pressed.connect(_toggle_portrait_view)
++	_build_portrait_view()
+ 	portrait.add_child(opacity_rail)
+ 	opacity_rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ 	_opacity_control(blindfold_slider, "眼罩", Gear.Mark.MASK, Style.Mint, portrait.set_blindfold_opacity)
+-	_opacity_control(suit_slider, "拘束衣", Gear.Mark.ZIP, Style.Gold, func(value: float): portrait.set_suit_opacity(actor.body,value))
++	# Use the displayed body (real body in mode 3, cosmetic twin otherwise), so the
++	# new opacity slider also works for appearance-only suits.
++	_opacity_control(suit_slider, "拘束衣", Gear.Mark.ZIP, Style.Gold, func(value: float): portrait.set_suit_opacity(actor.view_body(),value))
+ 	status_home = sheet.effects.get_parent()
+ 	sheet.selection_changed.connect(_sync_selection)
+ 	sheet.rope_preview_changed.connect(_show_rope_preview)
+@@ -375,6 +402,7 @@
+ 			_sync_equipment_label()
+ 	)
+ 	actor.body.equipment_changed.connect(_equipment_changed)
++	if actor.cosmetic_body: actor.cosmetic_body.equipment_changed.connect(_equipment_changed)
+ 	actor.inventory.changed.connect(_refresh_actions)
+ 	actor.posture_changed.connect(func(_p):
+ 		_refresh_actions()
+@@ -383,8 +411,14 @@
+ 	actor.stamina_changed.connect(_sync_endurance)
+ 	mana.bind(actor)
+ 	actor.pleasure.value_changed.connect(_sync_pleasure)
+-	actor.pleasure.value_changed.connect(portrait.refresh_expression.bind(actor.body).unbind(1))
+-	actor.pleasure.changed.connect(portrait.refresh_expression.bind(actor.body))
++	actor.pleasure.value_changed.connect(func(_change := 0.0): portrait.refresh_expression(actor.view_body()))
++	actor.pleasure.changed.connect(func(): portrait.refresh_expression(actor.view_body()))
++	actor.pleasure.value_changed.connect(func(_change := 0.0):
++		if portrait_view and portrait_view.visible: portrait_big.refresh_expression(actor.view_body())
++	)
++	actor.pleasure.changed.connect(func():
++		if portrait_view and portrait_view.visible: portrait_big.refresh_expression(actor.view_body())
++	)
+ 	_sync_endurance()
+ 	_sync_pleasure()
+ 	_sync_fall()
+@@ -516,7 +550,7 @@
+ 			if actor.body.is_worn(point) and not actor.body.covered_by_tape(point):
+ 				first_worn = point
+ 				break
+-	portrait.show_equipment(actor.body, sheet.rope_preview)
++	portrait.show_equipment(actor.view_body(), sheet.rope_preview)
+ 	# Accessories do not move focus away from a deliberately selected empty site.
+ 	var fallback: bool = first_worn != &"" and not sheet.displayed_binding(sheet.selected) and not actor.body.binding_at(first_worn).is_accessory
+ 	if (fallback or (just_suited and actor.body.covered_by_suit(sheet.selected))) and not sheet.backdrop.visible and not sheet.field_read and not actor.casting_equipment_spell():
+@@ -534,16 +568,191 @@
+ 	portrait_facing = Portrait.Facing.BACK if portrait.figure.visible else Portrait.Facing.FRONT
+ 	_sync_portrait()
+ 
++func _build_portrait_view() -> void:
++	portrait_view_layer = CanvasLayer.new()
++	portrait_view_layer.layer = 70
++	add_child(portrait_view_layer)
++	portrait_view = Control.new()
++	portrait_view.name = "PortraitZoomView"
++	portrait_view.visible = false
++	portrait_view.mouse_filter = Control.MOUSE_FILTER_STOP
++	portrait_view_layer.add_child(portrait_view)
++	portrait_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
++	var shade := ColorRect.new()
++	shade.color = Color(0.02, 0.03, 0.08, 0.94)
++	shade.mouse_filter = Control.MOUSE_FILTER_STOP
++	portrait_view.add_child(shade)
++	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
++	big_clip = Control.new()
++	big_clip.name = "BigPortraitClip"
++	big_clip.clip_contents = true
++	big_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	portrait_view.add_child(big_clip)
++	portrait_big.framed = false
++	big_clip.add_child(portrait_big)
++	portrait_big.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	big_title.text = "主角立绘 · 放大查看（下方可单独转身 / 旋转 / 缩放）"
++	big_title.add_theme_font_override("font", DisplayFont)
++	big_title.add_theme_font_size_override("font_size", 28)
++	big_title.add_theme_color_override("font_color", Color("#ffe5b5"))
++	big_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
++	big_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
++	big_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	portrait_view.add_child(big_title)
++	for b in [big_turn, big_rotate, big_zoom_out, big_zoom_in, big_close]:
++		_button(b, "")
++		b.add_theme_font_size_override("font_size", 18)
++		b.custom_minimum_size = Vector2(0, 50)
++		portrait_view.add_child(b)
++	big_turn.pressed.connect(_flip_portrait)
++	big_rotate.pressed.connect(_rotate_big_portrait)
++	big_zoom_out.pressed.connect(_zoom_big_portrait.bind(-BIG_ZOOM_STEP))
++	big_zoom_in.pressed.connect(_zoom_big_portrait.bind(BIG_ZOOM_STEP))
++	big_close.pressed.connect(_close_portrait_view)
++	big_zoom_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
++	big_zoom_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
++	big_zoom_label.add_theme_font_size_override("font_size", 21)
++	big_zoom_label.add_theme_color_override("font_color", Highlight)
++	big_zoom_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	portrait_view.add_child(big_zoom_label)
++	_sync_big_controls()
++
++func _toggle_portrait_view() -> void:
++	if portrait_view == null: return
++	if portrait_view.visible:
++		_close_portrait_view()
++	else:
++		_open_portrait_view()
++
++func _open_portrait_view() -> void:
++	portrait_view.visible = true
++	_layout_portrait_view()
++	_sync_big_portrait()
++	_sync_big_controls()
++
++func _close_portrait_view() -> void:
++	if portrait_view: portrait_view.visible = false
++
++func _zoom_big_portrait(delta: float) -> void:
++	big_zoom = clampf(snappedf(big_zoom + delta, 0.05), BIG_ZOOM_MIN, BIG_ZOOM_MAX)
++	if portrait_big:
++		portrait_big.scale = Vector2(big_zoom, big_zoom)
++	_sync_big_controls()
++
++func _rotate_big_portrait() -> void:
++	big_rotated = not big_rotated
++	big_zoom = 1.0
++	_layout_portrait_view()
++	_sync_big_controls()
++
++func _sync_big_controls() -> void:
++	if big_turn == null: return
++	var has_back: bool = portrait_back_slot != &"" and actor != null and not actor.body.miracle_rank
++	if not has_back:
++		big_turn.disabled = true
++		big_turn.text = "转身：无背面"
++		big_turn.tooltip_text = "当前外观没有可显示的背面立绘"
++	elif portrait.figure != null and portrait.figure.visible:
++		big_turn.disabled = false
++		big_turn.text = "转身：看背面"
++		big_turn.tooltip_text = "切换到背面立绘"
++	else:
++		big_turn.disabled = false
++		big_turn.text = "转身：看正面"
++		big_turn.tooltip_text = "切换回正面立绘"
++	big_turn.accessibility_name = big_turn.tooltip_text
++	big_rotate.text = "旋转回正" if big_rotated else "旋转90°"
++	big_rotate.tooltip_text = "恢复直立（0°）" if big_rotated else "逆时针旋转 90°"
++	big_rotate.accessibility_name = big_rotate.tooltip_text
++	big_zoom_out.disabled = big_zoom <= BIG_ZOOM_MIN + 0.001
++	big_zoom_in.disabled = big_zoom >= BIG_ZOOM_MAX - 0.001
++	big_zoom_label.text = "%d%%" % roundi(big_zoom * 100.0)
++	big_zoom_out.text = "－ 缩小"
++	big_zoom_in.text = "＋ 放大"
++	big_close.text = "关闭"
++	big_zoom_out.tooltip_text = "缩小立绘"
++	big_zoom_in.tooltip_text = "放大立绘"
++	big_close.tooltip_text = "关闭放大立绘"
++	big_zoom_out.accessibility_name = big_zoom_out.tooltip_text
++	big_zoom_in.accessibility_name = big_zoom_in.tooltip_text
++	big_close.accessibility_name = big_close.tooltip_text
++
++func _layout_portrait_view() -> void:
++	if portrait_view == null or not portrait_view.visible: return
++	var vp := size
++	if vp.x < 100.0 or vp.y < 100.0: vp = get_viewport_rect().size
++	portrait_view.position = Vector2.ZERO
++	portrait_view.size = vp
++	var side := clampf(vp.x * 0.04, 12.0, 40.0)
++	var top := 12.0
++	var title_h := 46.0
++	var gap := 8.0
++	var bottom_h := 54.0
++	_place(big_title, side, top, maxf(10.0, vp.x - side * 2.0), title_h)
++	var clip_y := top + title_h + gap
++	var clip_h := maxf(180.0, vp.y - clip_y - bottom_h - 16.0)
++	var clip_w := 0.0
++	var clip_x := 0.0
++	if big_rotated:
++		# Lay the tall portrait sideways so its long side uses the full screen width:
++		# on a phone this makes the figure several times larger than the upright HUD frame.
++		clip_w = vp.x - side * 2.0
++		clip_x = side
++		_place(big_clip, clip_x, clip_y, clip_w, clip_h)
++		var base_h := minf(clip_w * 0.96, (clip_h / Playfield.PORTRAIT_ASPECT) * 0.96)
++		var base_w := base_h * Playfield.PORTRAIT_ASPECT
++		portrait_big.size = Vector2(base_w, base_h)
++		portrait_big.position = Vector2((clip_w - base_w) * 0.5, (clip_h - base_h) * 0.5)
++		portrait_big.pivot_offset = Vector2(base_w * 0.5, base_h * 0.5)
++		portrait_big.rotation_degrees = -90.0
++	else:
++		var base_w := clip_h * Playfield.PORTRAIT_ASPECT
++		clip_w = minf(vp.x - side * 2.0, maxf(base_w + 20.0, minf(vp.x * 0.64, base_w * 2.9 + 48.0)))
++		clip_x = roundf((vp.x - clip_w) * 0.5)
++		_place(big_clip, clip_x, clip_y, clip_w, clip_h)
++		portrait_big.size = Vector2(base_w, clip_h)
++		portrait_big.position = Vector2((clip_w - base_w) * 0.5, 0.0)
++		portrait_big.pivot_offset = Vector2(base_w * 0.5, 0.0)
++		portrait_big.rotation_degrees = 0.0
++	portrait_big.scale = Vector2(big_zoom, big_zoom)
++	var by := clip_y + clip_h + 8.0
++	var btn_gap := 8.0
++	var total_w := minf(vp.x - side * 2.0, 920.0)
++	var start_x := roundf((vp.x - total_w) * 0.5)
++	var avail := total_w - btn_gap * 5.0
++	var widths := [avail * 0.24, avail * 0.17, avail * 0.14, avail * 0.11, avail * 0.14, avail * 0.20]
++	var nodes: Array = [big_turn, big_rotate, big_zoom_out, big_zoom_label, big_zoom_in, big_close]
++	var x := start_x
++	for i in 6:
++		var node: Control = nodes[i]
++		_place(node, x, by, widths[i], bottom_h)
++		x += widths[i] + btn_gap
++
++func _sync_big_portrait() -> void:
++	if portrait_big == null or not portrait_big.is_inside_tree(): return
++	if portrait_big.size.x < 10.0 or portrait_big.size.y < 10.0: _layout_portrait_view()
++	var view = actor.view_body()
++	portrait_big.show_equipment(view, sheet.rope_preview)
++	portrait_big.show_facing(view, sheet.selected, portrait_facing)
++	portrait_big.refresh_expression(view)
++	portrait_big.queue_redraw()
++
++func _unhandled_input(event: InputEvent) -> void:
++	if portrait_view and portrait_view.visible and event.is_action_pressed("ui_cancel"):
++		_close_portrait_view()
++		get_viewport().set_input_as_handled()
++
+ func _show_rope_preview() -> void:
+-	portrait.show_equipment(actor.body, sheet.rope_preview)
++	portrait.show_equipment(actor.view_body(), sheet.rope_preview)
+ 	_sync_portrait()
+ 	_layout()
+ 
+ func _sync_beads() -> void:
+-	bead_view.sync(actor.body,portrait)
++	bead_view.sync(actor.view_body(),portrait)
+ 
+ func _sync_portrait() -> void:
+-	var slot := Portrait.back_slot(sheet.body, portrait.upper_rope)
++	var view = actor.view_body()
++	var slot := Portrait.back_slot(view, portrait.upper_rope)
+ 	if slot != portrait_back_slot:
+ 		# A temporary fitting must not undo a pinned view of unchanged equipment.
+ 		if slot == &"rope_upper":
+@@ -561,7 +770,8 @@
+ 			portrait_flip.reparent(host, false)
+ 	_sync_beads()
+ 	portrait_flip.visible = slot != &"" and not actor.body.miracle_rank
+-	portrait.show_facing(sheet.body, sheet.selected, portrait_facing)
++	portrait_zoom.visible = portrait.get_parent() == self
++	portrait.show_facing(view, sheet.selected, portrait_facing)
+ 	var front: bool = portrait.figure.visible and portrait.get_parent() == self and not actor.body.miracle_rank
+ 	suit_slider.get_parent().visible = front and slot == Binding.SUIT_FRONT
+ 	blindfold_slider.get_parent().visible = front and portrait.blindfold.visible
+@@ -569,6 +779,9 @@
+ 	portrait_flip.text = "看背面" if portrait.figure.visible else "看正面"
+ 	portrait_flip.tooltip_text = "显示背后立绘" if portrait.figure.visible else "显示正面立绘"
+ 	portrait_flip.accessibility_name = portrait_flip.tooltip_text
++	if portrait_view and portrait_view.visible:
++		_sync_big_portrait()
++		_sync_big_controls()
+ 
+ func _sync_selection() -> void:
+ 	if _shown_slot != sheet.selected:
+@@ -700,6 +913,12 @@
+ 	var header_width := width - (Playfield.INSPECTOR if Playfield.folded else 0.0)
+ 	var stats_height := Playfield.HEADER
+ 	var rail_top := size.y - Playfield.DOCK
++	var bag_min: Vector2 = bag.get_combined_minimum_size()
++	# When thigh storage adds its two-cell strip above the 8 pockets, reserve the
++	# same bottom band in the right equipment column so the thigh cells never sit
++	# behind the equipment inspector.
++	var bag_reserve := 0.0 if Playfield.folded else maxf(0.0, bag_min.y - (Playfield.DOCK - 6.0))
++	var side_bottom := rail_top - bag_reserve
+ 	var has_item: bool = sheet.displayed_binding(sheet.selected) != null and not sheet.backdrop.is_visible_in_tree()
+ 	var actions_top := 98.0
+ 	var gear_height := 0.0
+@@ -708,7 +927,7 @@
+ 	# Let the effects strip absorb changes in the action count. Shortcuts stay under the pointer.
+ 	if sheet.effects.get_parent() == anatomy_list:
+ 		sheet.effects.custom_minimum_size.y = 72.0 + MaxGearHeight - gear_height
+-	var gear_top := rail_top - gear_height
++	var gear_top := side_bottom - gear_height
+ 	anatomy.visible = not Playfield.folded
+ 	gear_surface.visible = has_item and not Playfield.folded
+ 	_place(scene_info, 14, floorf((stats_height - 40) * .5), minf(298,width*0.34), 0)
+@@ -727,12 +946,13 @@
+ 	_place(meters, meter_x, 7, meter_width, stats_height-14)
+ 	var column_w := Playfield.INSPECTOR
+ 	var column_x := size.x - column_w
+-	var flip_h := maxf(40.0, portrait_flip.get_combined_minimum_size().y) if portrait_flip.visible else 0.0
++	var flip_h := maxf(42.0, portrait_flip.get_combined_minimum_size().y) if portrait_flip.visible else 0.0
+ 	if portrait.get_parent() == self:
+ 		var bar_h := bead_view.BAR_HEIGHT if bead_view.visible else 0.0
+ 		var controls_h := flip_h + bar_h
+ 		var frame := Playfield.portrait_size(size, controls_h)
+-		_place(portrait, width, (stats_height + rail_top - frame.y - controls_h) * 0.5, frame.x, frame.y)
++		var portrait_y := (stats_height + rail_top - frame.y - controls_h) * 0.5
++		_place(portrait, width, portrait_y, frame.x, frame.y)
+ 		if opacity_rail.visible:
+ 			# Keep the touch targets inside the portrait without reducing the figure's height.
+ 			var length := minf(168.0, frame.y * 0.27)
+@@ -741,10 +961,15 @@
+ 			_place(suit_slider.get_parent(),0,frame.y - length - 22,36,length)
+ 		if portrait_flip.visible:
+ 			_place(portrait_flip, width, portrait.get_rect().end.y + bar_h, frame.x, flip_h)
++		if portrait_zoom.visible:
++			_place(portrait_zoom, width + 6.0, portrait_y + 6.0, 68.0, 34.0)
+ 	else:
+ 		var preview: Vector2 = sheet.rope_home.custom_minimum_size
+ 		_place(portrait, 0, 40, preview.x, preview.y - flip_h - 40)
+-		_place(portrait_flip, 0, preview.y - flip_h, preview.x, flip_h)
++		if portrait_flip.visible:
++			_place(portrait_flip, 0, preview.y - flip_h, preview.x, flip_h)
++	if portrait_view and portrait_view.visible:
++		_layout_portrait_view()
+ 	portrait.figure.offset_bottom = -12
+ 	var body_height := gear_top - stats_height
+ 	_place(anatomy, column_x, stats_height, column_w, body_height)
+@@ -761,7 +986,6 @@
+ 	var magic_x := 12.0 + motion_w + gap
+ 	var tech_w := maxf(moves.get_combined_minimum_size().x,roundf(lerpf(144,172,space)))
+ 	var room_for_bag: float = size.x - magic_x - tech_w - spells.minimum_row_width() - gap*2 - 12
+-	var bag_min: Vector2 = bag.get_combined_minimum_size()
+ 	var bag_w := maxf(bag_min.x,minf(clampf(size.x * .36,520,612),room_for_bag))
+ 	var bag_x := size.x - bag_w - 12
+ 	var tech_x := bag_x - gap - tech_w
+@@ -851,5 +1075,3 @@
+ 			observed_item = installed
+ 			last_tool_state = state
+ 			_refresh_actions()
+-
+-
+diff --git a/factory/escape_report.gd b/factory/escape_report.gd
+--- a/factory/escape_report.gd
++++ b/factory/escape_report.gd
+@@ -502,7 +502,9 @@
+ 	_text(525,166,"角色等级",26,Style.Paper,-1,true)
+ 	if preview: _text(693,164,"调试预览 · 不保存",17,Style.Quiet,243)
+ 	elif level > old and saved: _text(734,164,"天赋点 +%d" % (level-old),22,Style.Mint,202)
+-	elif progress.preset: _text(693,164,tr("预设局 · 独立进度"),17,Style.Quiet,243)
++	elif progress.slot != 0:
++		var profile_label: String = tr("预设局 · 独立进度") if progress.slot == 1 else tr("槽位 %d · 独立进度") % progress.slot
++		_text(693,164,profile_label,17,Style.Quiet,243)
+ 	if level > old:
+ 		_text(527,252,str(old),52,Style.Quiet)
+ 		page.draw_line(Vector2(620,234),Vector2(689,234),Style.Edge,2)
 diff --git a/factory/factory.gd b/factory/factory.gd
-index 315e80f..c17d00d 100644
 --- a/factory/factory.gd
 +++ b/factory/factory.gd
-@@ -4,71 +4,71 @@ signal hold_notice_changed(message: String)
+@@ -4,71 +4,71 @@
  signal mana_absorption_started
  signal spell_aim_changed(previous, current)
  
@@ -74,11 +466,12 @@ index 315e80f..c17d00d 100644
 -const LOCKER_INFO := ["储物柜", "左上把手", Detail.LOCKER, "转门"]
 -const OPEN_LOCKER_INFO := ["储物柜", "已打开 · 空", Detail.OPEN_LOCKER, "转门"]
 -const Actor := preload("res://player/player.gd")
+-
+-@onready var camera: Camera2D = $Player/Camera
 +const LOCKER_INFO: = ["储物柜", "左上把手", Detail.LOCKER, "转门"]
 +const OPEN_LOCKER_INFO: = ["储物柜", "已打开 · 空", Detail.OPEN_LOCKER, "转门"]
 +const Actor: = preload("res://player/player.gd")
- 
--@onready var camera: Camera2D = $Player/Camera
++
 +@onready var camera: Camera2D = $Player / Camera
  @onready var player: Actor = $Player
 -@onready var spell_fx := preload("res://factory/spell_fx.gd").new()
@@ -121,7 +514,7 @@ index 315e80f..c17d00d 100644
  		aimed_spell = next
  		if next:
  			player.clear_bolt_press()
-@@ -79,45 +79,46 @@ var channel: ManaSpring:
+@@ -79,45 +79,46 @@
  	set(next):
  		channel = next
  		spell_fx.set_spring(next)
@@ -190,7 +583,7 @@ index 315e80f..c17d00d 100644
  	player.actions_interrupted.connect(_interrupt_actions)
  	player.vibration_started.connect(_flash_vibration)
  	player.techniques.strike.connect(_melee_strike)
-@@ -153,9 +154,9 @@ func _ready() -> void:
+@@ -153,9 +154,9 @@
  	player.fall_item_dropped.connect(_drop_item.bind(false, Vector2.INF, Vector2.ZERO, true))
  	player.posture_changed.connect(_cancel_hold.unbind(1))
  	process_physics_priority = 2
@@ -202,7 +595,7 @@ index 315e80f..c17d00d 100644
  		if result == Actor.Spell.Result.STARTED:
  			_cancel_aim()
  			_cancel_hold()
-@@ -172,9 +173,9 @@ func _ready() -> void:
+@@ -172,9 +173,9 @@
  	get_viewport().size_changed.connect(_fit_camera)
  	_fit_camera()
  
@@ -215,7 +608,7 @@ index 315e80f..c17d00d 100644
  	camera.zoom = Vector2.ONE * (field.size.y / Playfield.ROOM_VIEW_HEIGHT)
  	var bounds: Rect2i = $Floor.view_bounds()
  	camera.limit_left = bounds.position.x
-@@ -185,106 +186,177 @@ func _fit_camera() -> void:
+@@ -185,106 +186,177 @@
  	if _camera_follow_started:
  		camera.force_update_scroll()
  		return
@@ -385,9 +778,10 @@ index 315e80f..c17d00d 100644
  		wave.damage = damage
  		add_child(wave)
 -		wave.launch_wave(player,$Sight,moves.swing_strong)
-+		wave.launch_wave(player, $Sight, moves.swing_strong)
- 		return
+-		return
 -	# Reacquire on each swing, including held punches. Measure reach to the near rim.
++		wave.launch_wave(player, $Sight, moves.swing_strong)
++		return
 +
  	var nearest: PhysicsBody2D
 -	var best := INF
@@ -429,7 +823,7 @@ index 315e80f..c17d00d 100644
  		if kick and nearest is Patrol and player.posture == Actor.Posture.STANDING:
  			nearest.take_hit(damage, true, moves.STANDING_KICK_STUN)
  		else:
-@@ -293,9 +365,9 @@ func _melee_strike(move: Actor.Techniques.Move, direction: Vector2, reach: float
+@@ -293,9 +365,9 @@
  		if nearest is Patrol and move == Actor.Techniques.Move.PUNCH and moves.wave_rank >= 2:
  			nearest.push_back(aim * moves.PUSH_DISTANCE * (2.0 if moves.swing_strong else 1.0))
  	elif move == Actor.Techniques.Move.KICK and not ducts.is_empty():
@@ -441,7 +835,7 @@ index 315e80f..c17d00d 100644
  		if hit.get("collider") != $Floor:
  			return
  		for vent in ducts:
-@@ -304,17 +376,17 @@ func _melee_strike(move: Actor.Techniques.Move, direction: Vector2, reach: float
+@@ -304,17 +376,17 @@
  				if vent.opened:
  					player.noise_made.emit(Actor.NoiseCue.VENT, vent.global_position)
  				perception.survey_changed.emit()
@@ -464,7 +858,7 @@ index 315e80f..c17d00d 100644
  	for unit: Patrol in $PatrolEncounter.enemies:
  		if unit.health <= 0 or unit.is_queued_for_deletion(): continue
  		if unit.global_position.distance_to(origin) > DAZZLE_RADIUS: continue
-@@ -322,24 +394,24 @@ func _dazzle() -> void:
+@@ -322,24 +394,24 @@
  		if unit.dazzle(): hits += 1
  		else: immune += 1
  	spell_fx.flash(Actor.Spell.Effect.DAZZLE, origin, DAZZLE_RADIUS)
@@ -475,9 +869,10 @@ index 315e80f..c17d00d 100644
  
  func _burst_reaches(point: Vector2, target: Vector2) -> bool:
 -	return point.distance_to(target) <= BURST_RADIUS and $RoomSight.clear_between(point,target)
-+	return point.distance_to(target) <= BURST_RADIUS and $RoomSight.clear_between(point, target)
- 
+-
 -func _burst(point: Vector2) -> void:
++	return point.distance_to(target) <= BURST_RADIUS and $RoomSight.clear_between(point, target)
++
 +func _burst(point: Vector2) -> void :
  	for arm in capture_arms:
 -		if _burst_reaches(point,arm.global_position): arm.take_hit(12)
@@ -496,14 +891,15 @@ index 315e80f..c17d00d 100644
  	if not Actor.Inventory.is_hand(slot) or not bag.slot_enabled(slot) or bag.handle_slot == slot:
  		return null
  	return bag.item_at(slot) as ShockCapsule
-@@ -347,23 +419,23 @@ func _held_capsule() -> ShockCapsule:
+@@ -347,23 +419,23 @@
  func _throw_allowed(at: Vector2) -> bool:
  	if player.busy_for_action() or player.restraint_controls or player.transfer_destination >= 0 or hold_target or aimed_spell:
  		return false
 -	return player.global_position.distance_to(at) <= ShockCapsule.THROW_REACH[player.body.arm_grade] and $Sight.can_see(at,false,true) and $RoomSight.clear_between(player.global_position,at)
-+	return player.global_position.distance_to(at) <= ShockCapsule.THROW_REACH[player.body.arm_grade] and $Sight.can_see(at, false, true) and $RoomSight.clear_between(player.global_position, at)
- 
+-
 -func _sync_throw_button() -> void:
++	return player.global_position.distance_to(at) <= ShockCapsule.THROW_REACH[player.body.arm_grade] and $Sight.can_see(at, false, true) and $RoomSight.clear_between(player.global_position, at)
++
 +func _sync_throw_button() -> void :
  	throw_button.visible = $InputDevice.using_touch and _held_capsule() != null
  	throw_button.button_pressed = false
@@ -525,7 +921,7 @@ index 315e80f..c17d00d 100644
  	aimed_spell = null
  	throw_button.button_pressed = false
  
-@@ -372,21 +444,21 @@ func _area_point(screen: Vector2) -> Vector2:
+@@ -372,21 +444,21 @@
  		return Vector2.INF
  	return get_canvas_transform().affine_inverse() * screen
  
@@ -554,7 +950,7 @@ index 315e80f..c17d00d 100644
  	elif blink:
  		area_aim.present(player.global_position, at, BLINK_RADIUS, 9.0, player.blink_allowed.is_valid() and player.blink_allowed.call(at))
  	elif burst:
-@@ -395,8 +467,8 @@ func _update_area_preview() -> void:
+@@ -395,8 +467,8 @@
  		var reach: float = ShockCapsule.THROW_REACH[player.body.arm_grade]
  		area_aim.present(player.global_position, at, reach, ShockCapsule.RADIUS, at.is_finite() and _throw_allowed(at))
  
@@ -565,7 +961,7 @@ index 315e80f..c17d00d 100644
  	_reset_preview()
  	if event.canceled or not point.is_finite():
  		_cancel_aim()
-@@ -405,7 +477,7 @@ func _finish_area_drag(event: InputEvent) -> void:
+@@ -405,7 +477,7 @@
  	elif aimed_spell in [Actor.Talents.BURST, Actor.Talents.BLINK, Actor.Talents.DECOY]:
  		_cast_at(point)
  
@@ -574,7 +970,7 @@ index 315e80f..c17d00d 100644
  	if aimed_spell == Actor.Talents.REMOTE:
  		for door in openables:
  			if (door.contains_pointer(at) or door.points_at_handle(at)) and lock_visible(door):
-@@ -413,14 +485,14 @@ func _cast_at(at: Vector2) -> void:
+@@ -413,14 +485,14 @@
  				aimed_spell = null
  				return
  		_blocked("请选择视野内的锁")
@@ -591,7 +987,7 @@ index 315e80f..c17d00d 100644
  	if player.recovery_stage() < Actor.Recovery.ACTION:
  		return _blocked(player.recovery_block(Actor.Recovery.ACTION))
  	if not item or not _throw_allowed(at):
-@@ -432,18 +504,18 @@ func _throw_capsule(at: Vector2) -> bool:
+@@ -432,18 +504,18 @@
  	_launch_capsule(player.global_position, at)
  	return true
  
@@ -617,7 +1013,7 @@ index 315e80f..c17d00d 100644
  	player.report_action("震荡弹 · " + result, &"info", preload("res://items/shock_capsule.tres"), result)
  
  func spell_lock_in_reach(target: Node2D) -> bool:
-@@ -461,7 +533,7 @@ func _gripped_fixture() -> Openable:
+@@ -461,7 +533,7 @@
  func _spring_in_reach(spring: ManaSpring) -> bool:
  	return spring.reachable(player) and $RoomSight.sees(spring.global_position)
  
@@ -626,7 +1022,7 @@ index 315e80f..c17d00d 100644
  	for fixture in openables:
  		if fixture.has_handle and not fixture.round_knob:
  			player.corner_sources.append(fixture)
-@@ -469,23 +541,23 @@ func _register_contact_sources() -> void:
+@@ -469,23 +541,23 @@
  func _local_openables() -> Array[Openable]:
  	return openables
  
@@ -657,7 +1053,7 @@ index 315e80f..c17d00d 100644
  	if is_node_ready():
  		_item_area = area
  
-@@ -494,10 +566,10 @@ func cycle_pickup_wheel(event: InputEventMouseButton, scope: Node2D = null) -> b
+@@ -494,10 +566,10 @@
  		return false
  	return cycle_pickup(-1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1, scope)
  
@@ -670,7 +1066,7 @@ index 315e80f..c17d00d 100644
  	return _cycle_target(current, step, scope)
  
  func _cycle_target(current: Node2D, step: int, scope: Node2D) -> bool:
-@@ -507,12 +579,12 @@ func _cycle_target(current: Node2D, step: int, scope: Node2D) -> bool:
+@@ -507,12 +579,12 @@
  	_chosen_pickup = pickup_choices[posmod(pickup_choices.find(current) + step, pickup_choices.size())]
  	return true
  
@@ -685,7 +1081,7 @@ index 315e80f..c17d00d 100644
  	if pointer_world == Vector2.INF:
  		pickup_choices.clear()
  	if player.locked or bed.transferring or player.posture_target >= 0:
-@@ -521,13 +593,13 @@ func interaction_target(pointer_world := Vector2.INF, precise := false) -> Node2
+@@ -521,13 +593,13 @@
  		return null
  	if is_instance_valid(hold_target):
  		return hold_target if pointer_world == Vector2.INF or hold_target.contains_pointer(pointer_world) else null
@@ -702,7 +1098,7 @@ index 315e80f..c17d00d 100644
  	if pointer_world == Vector2.INF:
  		if _chosen_pickup not in pickup_choices:
  			_chosen_pickup = null
-@@ -535,19 +607,19 @@ func interaction_target(pointer_world := Vector2.INF, precise := false) -> Node2
+@@ -535,19 +607,19 @@
  			return _chosen_pickup
  	return nearest
  
@@ -721,14 +1117,15 @@ index 315e80f..c17d00d 100644
  		if pointing and not pickup.contains_pointer(pointer_world):
  			continue
 -		if precise and locker and pickup == locker.shelf and not Rect2(pickup.global_position - Vector2(9,9), Vector2(18,18)).has_point(pointer_world):
-+		if precise and locker and pickup == locker.shelf and not Rect2(pickup.global_position - Vector2(9, 9), Vector2(18, 18)).has_point(pointer_world):
- 			continue
+-			continue
 -		var d := origin.distance_squared_to(pickup.global_position)
++		if precise and locker and pickup == locker.shelf and not Rect2(pickup.global_position - Vector2(9, 9), Vector2(18, 18)).has_point(pointer_world):
++			continue
 +		var d: = origin.distance_squared_to(pickup.global_position)
  		if remote:
  			if not pickup.item or pickup.concealed() or (pickup is GroundPickup and not pickup.settled):
  				continue
-@@ -555,7 +627,7 @@ func nearest_pickup(pointer_world: Vector2, precise: bool, remote := false) -> P
+@@ -555,7 +627,7 @@
  				continue
  		else:
  			if pickup is GroundPickup:
@@ -737,7 +1134,7 @@ index 315e80f..c17d00d 100644
  				if reach > GroundPickup.REACH ** 2 or not pickup.is_visible_in_tree() or pickup.is_queued_for_deletion():
  					continue
  			elif not pickup.item and d >= distance:
-@@ -564,30 +636,30 @@ func nearest_pickup(pointer_world: Vector2, precise: bool, remote := false) -> P
+@@ -564,30 +636,30 @@
  				continue
  		if pickup.item and not pointing:
  			pickup_choices.append(pickup)
@@ -776,7 +1173,7 @@ index 315e80f..c17d00d 100644
  		if reach >= distance:
  			continue
  		if pointer_world != Vector2.INF and not spring.contains_pointer(pointer_world):
-@@ -603,7 +675,7 @@ func _nearest_interaction(pointer_world: Vector2, precise: bool) -> Node2D:
+@@ -603,7 +675,7 @@
  
  func _nearest_openable(pointer_world: Vector2, precise: bool) -> Openable:
  	var nearest: Openable
@@ -785,7 +1182,7 @@ index 315e80f..c17d00d 100644
  	for fixture in _local_openables():
  		if pointer_world != Vector2.INF and not fixture.contains_pointer(pointer_world):
  			continue
-@@ -629,28 +701,28 @@ func _door_info(door: Openable) -> Array:
+@@ -629,28 +701,28 @@
  	if door is AccessDoor:
  		if door.automatic_at(player.global_position):
  			return [door_names[door], "靠近门口，门会自动打开。", Detail.OPEN_DOOR if door.opened else Detail.DOOR, "自动门"]
@@ -821,7 +1218,7 @@ index 315e80f..c17d00d 100644
  	for site in crevices:
  		if site.in_range(player, best) and $RoomSight.sees(site.global_position):
  			closest = site
-@@ -662,28 +734,28 @@ func crevice_for(subject: Variant) -> WallCrevice:
+@@ -662,28 +734,28 @@
  		return subject
  	return null
  
@@ -858,7 +1255,7 @@ index 315e80f..c17d00d 100644
  	if locker and subject == locker:
  		if locker.has_lock:
  			return ["储物柜", "已上锁 · " + LOCKER_INFO[1], Detail.LOCKER, "转门"]
-@@ -701,7 +773,7 @@ func describe_fixture(subject: Variant, inspect_contents := true) -> Array:
+@@ -701,7 +773,7 @@
  		return [str(subject.get_meta(&"survey_title", subject.name)), str(subject.get_meta(&"survey_description", "")), -1]
  	return []
  
@@ -867,7 +1264,7 @@ index 315e80f..c17d00d 100644
  	var subject: Variant = _nearby_fixture(action_target)
  	if action_target is Pickup and action_target.item:
  		perception.observe(action_target.item)
-@@ -713,19 +785,19 @@ func fixture_info(action_target: Node2D, with_install_hint := false) -> Array:
+@@ -713,19 +785,19 @@
  	perception.observe(subject)
  	if subject is Node and subject == locker and locker.opened and locker.shelf.item:
  		perception.observe(locker.shelf.item)
@@ -895,7 +1292,7 @@ index 315e80f..c17d00d 100644
  	if locker and (action_target == locker or action_target == locker.shelf):
  		return locker
  	for reader: AccessDoor.Reader in [exit_gate.front, exit_gate.back]:
-@@ -740,8 +812,8 @@ func _nearby_fixture(action_target: Node2D) -> Variant:
+@@ -740,8 +812,8 @@
  			if door.panel_distance(point) <= INFO_RANGE:
  				return door
  			continue
@@ -906,7 +1303,7 @@ index 315e80f..c17d00d 100644
  		if minf(local.distance_to(edge), player.global_position.distance_to(door.handle_toward(player.global_position))) <= INFO_RANGE:
  			return door
  	if bed.survey_bounds().grow(INFO_RANGE).has_point(point): return bed
-@@ -750,32 +822,32 @@ func _nearby_fixture(action_target: Node2D) -> Variant:
+@@ -750,32 +822,32 @@
  			if not fixture: continue
  			var half: Vector2 = fixture.footprint * 0.5
  			var local: Vector2 = fixture.to_local(point)
@@ -945,7 +1342,7 @@ index 315e80f..c17d00d 100644
  	if not is_instance_valid(target) or target.is_queued_for_deletion():
  		return -1
  	if target is Pickup:
-@@ -798,14 +870,14 @@ func _interaction_item(target: Node2D, slot: int) -> Actor.Item:
+@@ -798,14 +870,14 @@
  func _relocates(target: Node2D, slot: int) -> bool:
  	return target is Pickup and target.relocates(player, slot)
  
@@ -964,7 +1361,7 @@ index 315e80f..c17d00d 100644
  		if Actor.Inventory.is_hand(slot):
  			grade = player.body.arm_grade
  		elif slot == Actor.Inventory.Slot.FEET:
-@@ -815,7 +887,7 @@ func _hold_duration(target: Node2D, slot: int, nudge := false) -> float:
+@@ -815,7 +887,7 @@
  		return HOLD_BASE * player.action_time_factor() if nudge or target is Openable or _relocates(target, slot) else 0.0
  	if slot < 0 or not (nudge or _relocates(target, slot) or player.difficult_interaction(slot)):
  		return 0.0
@@ -973,7 +1370,7 @@ index 315e80f..c17d00d 100644
  	return (HOLD_BASE + extra * HOLD_PER_BINDING) * player.action_time_factor()
  
  func needs_hold(target: Node2D, slot: int = interaction_slot(target)) -> bool:
-@@ -824,10 +896,10 @@ func needs_hold(target: Node2D, slot: int = interaction_slot(target)) -> bool:
+@@ -824,10 +896,10 @@
  func hold_progress() -> float:
  	if not is_instance_valid(hold_target):
  		return 0.0
@@ -986,7 +1383,7 @@ index 315e80f..c17d00d 100644
  	if channel:
  		channel = null
  		player.report_action(message, &"info", ManaSpring.Wisp)
-@@ -840,14 +912,14 @@ func _interaction_recovery(target: Node2D) -> Actor.Recovery:
+@@ -840,14 +912,14 @@
  	if target is ManaSpring: return Actor.Recovery.REST if channel == target else Actor.Recovery.CRAWL
  	return Actor.Recovery.ACTION
  
@@ -1004,7 +1401,7 @@ index 315e80f..c17d00d 100644
  		if stage < Actor.Recovery.ACTION: return _blocked(player.recovery_block(Actor.Recovery.CRAWL if stage == Actor.Recovery.REST else Actor.Recovery.ACTION))
  		return _blocked("附近没有交互目标")
  	player.clear_bolt_press()
-@@ -855,7 +927,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false, finger :=
+@@ -855,7 +927,7 @@
  		if player.inventory.handle_slot >= 0: return _blocked("先松开把手")
  		if not spell_lock_in_reach(target): return _blocked("没有可开的锁")
  		return player.cast_spell(Actor.UNLOCK, &"", target) == Actor.Spell.Result.STARTED
@@ -1013,7 +1410,7 @@ index 315e80f..c17d00d 100644
  	if gripped:
  		if target != gripped:
  			return false
-@@ -864,7 +936,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false, finger :=
+@@ -864,7 +936,7 @@
  		player.action_resolved.emit(true)
  		player.action_reported.emit("你松开了%s" % _handle_name(gripped), &"release")
  		return true
@@ -1022,7 +1419,7 @@ index 315e80f..c17d00d 100644
  	if player.recovery_stage() < required:
  		if source == &"move_to_pointer": return false
  		return _blocked(player.recovery_block(required))
-@@ -873,7 +945,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false, finger :=
+@@ -873,7 +945,7 @@
  			return false
  		if channel == target:
  			_stop_absorption()
@@ -1031,7 +1428,7 @@ index 315e80f..c17d00d 100644
  			player.voluntary_action.emit()
  			channel = target
  			mana_absorption_started.emit()
-@@ -882,7 +954,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false, finger :=
+@@ -882,7 +954,7 @@
  			return _blocked("魔力已满")
  		player.action_resolved.emit(true)
  		return true
@@ -1040,7 +1437,7 @@ index 315e80f..c17d00d 100644
  	if slot < 0:
  		if target is Openable:
  			if target.has_lock:
-@@ -896,7 +968,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false, finger :=
+@@ -896,7 +968,7 @@
  		return _blocked("够不到，换个位置或姿势")
  	_stop_absorption()
  	if _hold_duration(target, slot, nudge) == 0.0:
@@ -1049,7 +1446,7 @@ index 315e80f..c17d00d 100644
  		if completed:
  			player.voluntary_action.emit()
  		return completed
-@@ -911,7 +983,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false, finger :=
+@@ -911,7 +983,7 @@
  	hold_notice_changed.emit(_interaction_line(target, slot, _interaction_cue(target, slot, nudge), false))
  	return true
  
@@ -1058,7 +1455,7 @@ index 315e80f..c17d00d 100644
  	_approach_left = 0.0
  	_stop_absorption()
  	if _hold_slot >= 0:
-@@ -927,22 +999,22 @@ func _cancel_hold(completed := false) -> void:
+@@ -927,22 +999,22 @@
  	_held_seconds = 0.0
  	_mouse_drag = Vector2.ZERO
  
@@ -1089,7 +1486,7 @@ index 315e80f..c17d00d 100644
  	if trial.shade.visible:
  		trial._close()
  	if panel.backdrop.visible:
-@@ -950,23 +1022,23 @@ func _interrupt_actions() -> void:
+@@ -950,23 +1022,23 @@
  	elif panel.field_read:
  		panel._cancel_action()
  
@@ -1107,13 +1504,14 @@ index 315e80f..c17d00d 100644
  		return
  	_held_seconds += delta
 -	if _held_seconds + 0.000001 < _hold_duration(hold_target, _hold_slot, _nudging):
-+	if _held_seconds + 1e-06 < _hold_duration(hold_target, _hold_slot, _nudging):
- 		return
+-		return
 -	var target := hold_target
 -	var slot := _hold_slot
 -	var source := _hold_source
 -	var displacement := _mouse_drag
 -	var nudge := _nudging
++	if _held_seconds + 1e-06 < _hold_duration(hold_target, _hold_slot, _nudging):
++		return
 +	var target: = hold_target
 +	var slot: = _hold_slot
 +	var source: = _hold_source
@@ -1122,7 +1520,7 @@ index 315e80f..c17d00d 100644
  	_cancel_hold(true)
  	if not _finish_interaction(target, slot, source, displacement, nudge):
  		_blocked("操作失败")
-@@ -974,18 +1046,18 @@ func _advance_hold(delta: float) -> void:
+@@ -974,18 +1046,18 @@
  func _handle_name(fixture: Openable) -> String:
  	return "柜门把手" if fixture == locker else "门把手"
  
@@ -1137,10 +1535,11 @@ index 315e80f..c17d00d 100644
  
 -func _report_open(fixture: Openable) -> void:
 -	if player.being_escorted or (not fixture.opened and not fixture.is_gripped()):
+-		return
+-	# Patrols and automatic readers also open doors without the player holding them.
 +func _report_open(fixture: Openable) -> void :
 +	if player.being_escorted or ( not fixture.opened and not fixture.is_gripped()):
- 		return
--	# Patrols and automatic readers also open doors without the player holding them.
++		return
 +
  	var label: String = door_names.get(fixture, "柜门")
 -	var words := "%s已打开" % label
@@ -1148,7 +1547,7 @@ index 315e80f..c17d00d 100644
  	if fixture.is_gripped():
  		words = ("你打开了%s" if fixture.opened else "你关上了%s") % label
  	player.action_reported.emit(words, &"open")
-@@ -1011,7 +1083,7 @@ func _interaction_line(target: Node2D, slot: int, cue: StringName, done: bool) -
+@@ -1011,7 +1083,7 @@
  			elif slot == Actor.Inventory.Slot.MOUTH: verb = "咬住"
  			subject = _handle_name(target)
  	else:
@@ -1157,7 +1556,7 @@ index 315e80f..c17d00d 100644
  		subject = item.inventory_label()
  		if cue == &"stow":
  			return ("你把%s放进了墙缝" if done else "你正在把%s放进墙缝") % subject
-@@ -1022,30 +1094,30 @@ func _interaction_line(target: Node2D, slot: int, cue: StringName, done: bool) -
+@@ -1022,30 +1094,30 @@
  		verb = "取回" if cue == &"retrieve" else "拿起"
  	return ("你%s了%s" if done else "你正在尝试%s%s") % [verb, subject]
  
@@ -1198,7 +1597,7 @@ index 315e80f..c17d00d 100644
  			return true
  		if not _unlock_fixture(target):
  			return false
-@@ -1055,7 +1127,7 @@ func _finish_interaction(target: Node2D, slot: int, source: StringName, displace
+@@ -1055,7 +1127,7 @@
  			return false
  		if source == &"move_to_pointer":
  			player.begin_handle_drag(target.pointer_destination, displacement, target.mouse_swivel)
@@ -1207,7 +1606,7 @@ index 315e80f..c17d00d 100644
  	player.report_action(message, voice_cue, item)
  	player.action_resolved.emit(true)
  	return true
-@@ -1067,47 +1139,47 @@ func _unlock_fixture(target: Openable) -> bool:
+@@ -1067,47 +1139,47 @@
  	spell_fx.flash(Actor.Spell.Effect.UNLOCK, target.handle_toward(player.global_position))
  	return true
  
@@ -1271,7 +1670,7 @@ index 315e80f..c17d00d 100644
  	pickups.erase(ground)
  	_near_pickups.erase(ground)
  	pickup_choices.erase(ground)
-@@ -1115,12 +1187,12 @@ func _remove_ground(ground: GroundPickup) -> void:
+@@ -1115,12 +1187,12 @@
  		_chosen_pickup = null
  
  func _motion_fixtures(motion: Vector2) -> Array[Openable]:
@@ -1287,7 +1686,7 @@ index 315e80f..c17d00d 100644
  		if fixture == locker or door_names.has(fixture):
  			fixture.push_if_contact(motion, player)
  
-@@ -1134,7 +1206,7 @@ func _motion_factor(motion: Vector2) -> float:
+@@ -1134,7 +1206,7 @@
  			return DOOR_SPEED_FACTOR
  	return 1.0
  
@@ -1296,7 +1695,7 @@ index 315e80f..c17d00d 100644
  	set_process_input(enabled)
  	set_process_unhandled_input(enabled)
  	if not enabled:
-@@ -1144,7 +1216,7 @@ func set_field_input_enabled(enabled: bool) -> void:
+@@ -1144,7 +1216,7 @@
  		_tap_detail = -1
  		_cancel_hold()
  
@@ -1305,7 +1704,7 @@ index 315e80f..c17d00d 100644
  	if what == NOTIFICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
  		_approach_left = 0.0
  		_tap_detail = -1
-@@ -1152,7 +1224,7 @@ func _notification(what: int) -> void:
+@@ -1152,7 +1224,7 @@
  		if _hold_finger >= 0 or not (player and player.menu_paused):
  			_cancel_hold()
  
@@ -1314,7 +1713,7 @@ index 315e80f..c17d00d 100644
  	if _approach_left > 0.0:
  		if event.is_action_released("interact"):
  			_approach_left = 0.0
-@@ -1185,9 +1257,9 @@ func _input(event: InputEvent) -> void:
+@@ -1185,9 +1257,9 @@
  			return
  	if event.device == InputEvent.DEVICE_ID_EMULATION and walk_stick.contacts.has(-1):
  		if event is InputEventMouseMotion:
@@ -1326,7 +1725,7 @@ index 315e80f..c17d00d 100644
  	if event.is_action_released("cast_bolt"):
  		player.release_bolt(&"cast_bolt")
  	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and not event.pressed:
-@@ -1198,7 +1270,7 @@ func _input(event: InputEvent) -> void:
+@@ -1198,7 +1270,7 @@
  		return
  	if _tap_detail >= 0 and event is InputEventMouse:
  		var distance: float = event.position.distance_to(_tap_screen)
@@ -1335,7 +1734,7 @@ index 315e80f..c17d00d 100644
  		if event is InputEventMouseButton and event.is_action_released("move_to_pointer"):
  			var released_at: Vector2 = get_canvas_transform().affine_inverse() * event.position
  			var moving_target: bool = perception.findings[_tap_detail].key is Patrol
-@@ -1211,10 +1283,10 @@ func _input(event: InputEvent) -> void:
+@@ -1211,10 +1283,10 @@
  	if _hold_finger < 0 and _hold_source != &"" and event.is_action_released(_hold_source):
  		_cancel_hold()
  	elif _hold_source == &"move_to_pointer" and hold_target is Openable and event is InputEventMouseMotion:
@@ -1348,7 +1747,7 @@ index 315e80f..c17d00d 100644
  	var right_click: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed
  	if aimed_spell and (event.is_action_pressed("ui_cancel") or right_click):
  		player.action_reported.emit("取消施放%s" % aimed_spell.resource_name, &"info")
-@@ -1225,7 +1297,7 @@ func _unhandled_input(event: InputEvent) -> void:
+@@ -1225,7 +1297,7 @@
  	if (event is InputEventMouse or extra) and not Playfield.rect(get_viewport_rect().size).has_point(event.position):
  		return
  	if extra or (event is InputEventMouseButton and event.is_action_pressed("move_to_pointer")):
@@ -1357,7 +1756,7 @@ index 315e80f..c17d00d 100644
  		if not aiming and (extra or event.device == InputEvent.DEVICE_ID_EMULATION) and (throw_button.button_pressed or aimed_spell in [Actor.Talents.BURST, Actor.Talents.BLINK, Actor.Talents.DECOY]):
  			_aim_finger = event.index if extra else -1
  			_aim_screen = event.position
-@@ -1273,7 +1345,7 @@ func _unhandled_input(event: InputEvent) -> void:
+@@ -1273,7 +1345,7 @@
  		else:
  			player.action_resolved.emit(false)
  	elif event.is_action_pressed("interact"):
@@ -1366,7 +1765,7 @@ index 315e80f..c17d00d 100644
  		if not target and _can_approach() and _moving_to_interact():
  			player.clear_bolt_press()
  			_approach_left = INTERACT_WINDOW + player.approach_delay()
-@@ -1283,8 +1355,8 @@ func _unhandled_input(event: InputEvent) -> void:
+@@ -1283,8 +1355,8 @@
  		else:
  			player.action_resolved.emit(false)
  	elif event is InputEventMouseButton and event.is_action_pressed("move_to_pointer"):
@@ -1377,7 +1776,7 @@ index 315e80f..c17d00d 100644
  		if held and event.device == InputEvent.DEVICE_ID_EMULATION:
  			_begin_steering(event)
  			get_viewport().set_input_as_handled()
-@@ -1292,7 +1364,7 @@ func _unhandled_input(event: InputEvent) -> void:
+@@ -1292,7 +1364,7 @@
  		if held and try_interact(held, &"move_to_pointer"):
  			get_viewport().set_input_as_handled()
  			return
@@ -1386,7 +1785,7 @@ index 315e80f..c17d00d 100644
  			get_viewport().set_input_as_handled()
  			return
  		var tag: int = perception.tag_at(event.position)
-@@ -1309,21 +1381,22 @@ func _unhandled_input(event: InputEvent) -> void:
+@@ -1309,21 +1381,22 @@
  			_tap_screen = event.position
  			_tap_time = 0.0
  			if event.device == InputEvent.DEVICE_ID_EMULATION:
@@ -1413,7 +1812,7 @@ index 315e80f..c17d00d 100644
  	_update_area_preview()
  	exit_gate.advance(delta, player)
  	if _approach_left > 0.0:
-@@ -1333,8 +1406,8 @@ func _physics_process(delta: float) -> void:
+@@ -1333,8 +1406,8 @@
  			_stop_absorption()
  		else:
  			channel.absorb(player, delta)
@@ -1424,7 +1823,7 @@ index 315e80f..c17d00d 100644
  	if _tap_detail >= 0:
  		_tap_time += delta
  		if _tap_time >= POINTER_HOLD_TIME and walk_stick.contacts.is_empty():
-@@ -1348,16 +1421,16 @@ func _physics_process(delta: float) -> void:
+@@ -1348,16 +1421,16 @@
  	create_tween().set_trans(Tween.TRANS_SINE).tween_property(camera, "offset", Vector2.ZERO, 0.45)
  
  func _moving_to_interact() -> bool:
@@ -1438,16 +1837,17 @@ index 315e80f..c17d00d 100644
  func _can_approach() -> bool:
  	return not (player.locked or player.restraint_controls or player.posture_target >= 0 or bed.transferring
 -			or hold_target or aimed_spell or player.transfer_destination >= 0)
+-
+-func _advance_approach(delta: float) -> void:
+-	# Only the initial empty reach can wait. Never retry a failed interaction.
 +		or hold_target or aimed_spell or player.transfer_destination >= 0)
 +
 +func _advance_approach(delta: float) -> void :
- 
--func _advance_approach(delta: float) -> void:
--	# Only the initial empty reach can wait. Never retry a failed interaction.
++
  	if not Input.is_action_pressed("interact") or not _can_approach():
  		_approach_left = 0.0
  		return
-@@ -1368,7 +1441,7 @@ func _advance_approach(delta: float) -> void:
+@@ -1368,7 +1441,7 @@
  		if player.step.active:
  			_approach_left = INTERACT_WINDOW
  	_approach_left -= delta
@@ -1456,8 +1856,591 @@ index 315e80f..c17d00d 100644
  	if not target and _approach_left > 0.0: return
  	_approach_left = 0.0
  	if not try_interact(target, &"interact"):
+diff --git a/factory/foot_placement.gd b/factory/foot_placement.gd
+--- a/factory/foot_placement.gd
++++ b/factory/foot_placement.gd
+@@ -23,7 +23,7 @@
+ 		_icon = Sprite2D.new()
+ 		add_child(_icon)
+ 	_player = player
+-	motion.show_equipment(player.body)
++	motion.show_equipment(player.view_body())
+ 	motion.seek(0.0)
+ 	_icon.texture = item.icon
+ 	_elapsed = 0.0
+diff --git a/factory/hook_trial.gd b/factory/hook_trial.gd
+--- a/factory/hook_trial.gd
++++ b/factory/hook_trial.gd
+@@ -131,6 +131,7 @@
+ 	actor.external_qte_release = _release_controls
+ 	actor.actions_interrupted.connect(_close)
+ 	actor.body.equipment_changed.connect(_refresh_portrait)
++	if actor.cosmetic_body: actor.cosmetic_body.equipment_changed.connect(_refresh_portrait)
+ 	return true
+ 
+ func _place_entry(offset: Vector2, velocity: Vector2, inward: Vector2) -> void:
+@@ -154,14 +155,15 @@
+ 			reference_slot in Hook.Binding.ARM_HOOKS and (actor.body.covered_for_tools(reference_slot) or actor.body.cuffed_wrist(reference_item))):
+ 		_close()
+ 		return
++	var view = actor.view_body()
+ 	if feet:
+-		feet.show_equipment(actor.body)
++		feet.show_equipment(view)
+ 	elif portrait:
+ 		var rope: Portrait.UpperRope
+ 		if back and reference_slot in Hook.Binding.ARM_HOOKS and not actor.body.upper_rope:
+ 			rope = Portrait.UpperRope.new(0, Portrait.UpperRope.Back.STRAIGHT, reference_item.level, false, false, false)
+-		portrait.show_equipment(actor.body, rope)
+-		portrait.show_facing(actor.body, reference_slot, Portrait.Facing.BACK if back else Portrait.Facing.FRONT)
++		portrait.show_equipment(view, rope)
++		portrait.show_facing(view, reference_slot, Portrait.Facing.BACK if back else Portrait.Facing.FRONT)
+ 	var motion: Motion = feet if feet else (portrait.armbinder_motion if portrait else null)
+ 	var local := Transform2D.IDENTITY
+ 	var prayer := portrait != null and portrait.prayer_back != null and portrait.prayer_back.visible
+diff --git a/factory/inventory_bar.gd b/factory/inventory_bar.gd
+--- a/factory/inventory_bar.gd
++++ b/factory/inventory_bar.gd
+@@ -34,6 +34,7 @@
+ var equip := Button.new()
+ var storage := HBoxContainer.new()
+ var storage_grid := VBoxContainer.new()
++var upper_pocket_row := HBoxContainer.new()
+ var pocket_row := HBoxContainer.new()
+ var thigh_row := HBoxContainer.new()
+ var storage_key := Control.new()
+@@ -178,7 +179,11 @@
+ 	add_child(row)
+ 	row.add_theme_constant_override("separation", 4)
+ 	row.add_child(manipulate)
++	# The thigh storage row grows the bar upward; keep the hand row anchored to
++	# the bottom at its normal 106px height instead of stretching with it.
++	manipulate.size_flags_vertical = Control.SIZE_SHRINK_END
+ 	shortcut.custom_minimum_size.x = 52
++	shortcut.size_flags_vertical = Control.SIZE_SHRINK_END
+ 	for state in ["normal","hover","pressed","hover_pressed","disabled"]:
+ 		shortcut.get_theme_stylebox(state).content_margin_top = 48
+ 	shortcut.accessibility_name = "切换道具栏"
+@@ -193,6 +198,7 @@
+ 		button.toggle_mode = true
+ 		button.focus_mode = Control.FOCUS_NONE
+ 		button.custom_minimum_size = Vector2(64, Face.CommandHeight)
++		button.size_flags_vertical = Control.SIZE_SHRINK_END
+ 		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+ 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+ 		button.add_theme_stylebox_override("normal",SlotPlate.new())
+@@ -223,7 +229,13 @@
+ 	storage_key.draw.connect(_draw_storage_key)
+ 	storage.add_child(storage_key)
+ 	storage_grid.add_theme_constant_override("separation", StorageGap)
+-	for line in [pocket_row, thigh_row]:
++	storage_grid.size_flags_vertical = Control.SIZE_SHRINK_END
++	# Thigh storage is a two-cell strip above the right half of the 8 pockets.
++	# Listing it first means the bar grows upward while the 8 pockets keep the
++	# same positions; its right alignment puts the two cells in the top-right
++	# corner directly above pocket columns 3 and 4.
++	thigh_row.alignment = BoxContainer.ALIGNMENT_END
++	for line in [thigh_row, upper_pocket_row, pocket_row]:
+ 		line.size_flags_vertical = Control.SIZE_EXPAND_FILL
+ 		line.add_theme_constant_override("separation", StorageGap)
+ 		storage_grid.add_child(line)
+@@ -243,7 +255,7 @@
+ 			pocket.pressed.connect(_thigh_pressed.bind(slot))
+ 		else:
+ 			pocket.pressed.connect(_pocket_pressed.bind(slot))
+-		var line := thigh_row if Inventory.is_thigh(slot) else pocket_row
++		var line := thigh_row if Inventory.is_thigh(slot) else (upper_pocket_row if slot >= Inventory.POCKET_TOP_START else pocket_row)
+ 		line.add_child(pocket)
+ 		pocket.set_drag_forwarding(_begin_drag.bind(pocket, slot), Callable(), Callable())
+ 		pocket.gui_input.connect(_slot_input.bind(slot))
+@@ -464,10 +476,15 @@
+ 	var magic := buttons[Inventory.Slot.size()].visible
+ 	var thigh := buttons[Inventory.THIGH_START].visible
+ 	var both := magic and thigh
+-	var h := (storage_key.size.y-StorageGap)*.5 if both else storage_key.size.y
++	var thigh_h: float = thigh_row.size.y if thigh else 0.0
++	var magic_h: float = (upper_pocket_row.size.y + StorageGap + pocket_row.size.y) if magic else 0.0
++	var total_h: float = thigh_h + (StorageGap if both else 0.0) + magic_h
++	# Keep the key strip bottom-aligned even when only thigh storage is visible.
++	var base_y: float = maxf(0.0, storage_key.size.y - total_h)
+ 	for leg in [false,true]:
+ 		if not (thigh if leg else magic): continue
+-		var top := h + StorageGap if leg and both else 0.0
++		var h: float = thigh_h if leg else magic_h
++		var top: float = base_y if leg else base_y + (thigh_h + StorageGap if both else 0.0)
+ 		var mid := Vector2(storage_key.size.x*.5,roundf(top+h*.5))
+ 		var color := Style.Gold if leg else Face.Night.Violet
+ 		storage_key.draw_rect(Rect2(0,top,storage_key.size.x,h),Color(color,.10))
+@@ -588,7 +605,11 @@
+ 			icon.offset_bottom = 57
+ 	item_row.queue_redraw()
+ 	var thigh := player.body.thigh_storage_site() != &""
++	var pockets_open: bool = player.magic_proficiency >= 5
++	upper_pocket_row.visible = pockets_open
++	pocket_row.visible = pockets_open
+ 	thigh_row.visible = thigh
++	storage.visible = pockets_open or thigh
+ 	var labels := PackedStringArray(["空间背包 · 存取 %d 魔力" % Actor.POCKET_COST])
+ 	if thigh: labels.append("大腿根" if player.body.arm_grade <= 1 else "大腿根 · 双手受限")
+ 	storage_key.tooltip_text = "\n".join(labels)
+@@ -604,7 +625,7 @@
+ 		var plate: StyleBox = quality_plates[face.rarity] if face else empty_plates[i-Inventory.Slot.size()]
+ 		if buttons[i].get_theme_stylebox("normal") != plate:
+ 			buttons[i].add_theme_stylebox_override("normal",plate)
+-		buttons[i].visible = thigh if Inventory.is_thigh(i) else i < Inventory.Slot.size() + inventory.pockets.size()
++		buttons[i].visible = thigh if Inventory.is_thigh(i) else pockets_open
+ 		buttons[i].mouse_default_cursor_shape = Control.CURSOR_DRAG if item else Control.CURSOR_ARROW
+ 		buttons[i].queue_redraw()
+ 		var summary := item.stack_summary() if item else ""
+diff --git a/factory/pause_menu.gd b/factory/pause_menu.gd
+--- a/factory/pause_menu.gd
++++ b/factory/pause_menu.gd
+@@ -6,7 +6,6 @@
+ const Style := preload("res://factory/interface_finish.gd")
+ const Device := preload("res://factory/input_device.gd")
+ const AudioMenu := preload("res://factory/audio_menu.gd")
+-const DeviceMenu := preload("res://factory/device/device_menu.gd")
+ const SaveMenu := preload("res://factory/save_menu.gd")
+ const Binding := preload("res://player/restraint.gd")
+ const RopePage := preload("res://factory/upper_rope_console.gd")
+@@ -31,6 +30,7 @@
+ var save_button := Button.new()
+ var load_button := Button.new()
+ var open_console: Button
++var moonlight_button: Button
+ var abandon := Button.new()
+ var confirmation := VBoxContainer.new()
+ var cancel_abandon := Button.new()
+@@ -50,6 +50,7 @@
+ var prior_focus: Control
+ var paused_trial: Control
+ var prior_pause := false
++var _moonlight_resume_pause := false
+ 
+ func _ready() -> void:
+ 	process_mode = Node.PROCESS_MODE_ALWAYS
+@@ -120,10 +121,6 @@
+ 	if Terms.active or hud.factory.initial_alert: _add_action(commands,term_button,"收押条例　危险值 %d"%Terms.effective(Terms.danger+Terms.alert_points(hud.factory.initial_alert),hud.factory.hardcore),_show_terms)
+ 	else: term_button.free()
+ 	catalog.draw.connect(func(): Style.draw_book(catalog, Vector2(23, catalog.size.y * .5)))
+-	var pairing := Button.new()
+-	pairing.name = "DevicePair"
+-	_add_action(home, pairing, "郊狼", _open_pairing.bind(pairing))
+-	DeviceMenu.bind_entry(pairing)
+ 	var audio := Button.new()
+ 	audio.name = "Audio"
+ 	_add_action(home, audio, "设置", _open_audio.bind(audio))
+@@ -147,6 +144,16 @@
+ 		setting.custom_minimum_size.y = 56
+ 		Night.action(setting)
+ 	switch.changed.connect(func(enabled: bool): hud.player.marker.use_pixels(enabled))
++	# Our Moonlight entry sits exactly under the 「初版小人」 selector, matching
++	# the reference pause menu layout. It replaces the old floating HUD button.
++	moonlight_button = Button.new()
++	moonlight_button.name = "MoonlightWorkshop"
++	_add_action(home, moonlight_button, "✦ 月光工坊（F8）", _open_moonlight)
++	moonlight_button.custom_minimum_size.y = 48
++	moonlight_button.add_theme_font_size_override("font_size", 20)
++	moonlight_button.tooltip_text = "打开月光工坊：修改器 + 拘束工坊（触屏点这里；键盘 F8）"
++	_style_moonlight_entry(moonlight_button)
++	_bind_moonlight.call_deferred()
+ 	column.add_child(confirmation)
+ 	confirmation.hide()
+ 	confirmation.add_theme_constant_override("separation",14)
+@@ -182,6 +189,62 @@
+ 	button.pressed.connect(action)
+ 	Device.bind_menu_accept(button)
+ 	parent.add_child(button)
++
++func _style_moonlight_entry(button: Button) -> void:
++	var states := [
++		[Color("#221c3a"), Color("#dab66c")],
++		[Color("#33274f"), Color("#ffe2a2")],
++		[Color("#3e2d58"), Color("#ffd98c")],
++		[Color("#1b1830"), Color("#5d526f")],
++	]
++	var names := ["normal", "hover", "pressed", "disabled"]
++	for i in states.size():
++		button.add_theme_stylebox_override(names[i], Style.box(states[i][0], states[i][1], 9, 4, 8))
++	var focus := Style.box(Color.TRANSPARENT, Style.Gold, 0, 0, 9)
++	focus.draw_center = false
++	focus.set_expand_margin_all(3)
++	button.add_theme_stylebox_override("focus", focus)
++	for key in ["font_color", "font_focus_color", "font_hover_color", "font_pressed_color"]:
++		button.add_theme_color_override(key, Color("#ffd98e"))
++	button.add_theme_color_override("font_disabled_color", Style.Quiet)
++	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
++
++func _bind_moonlight() -> void:
++	if hud.player == null:
++		return
++	var cu = hud.player.cosmetic_ui
++	if cu != null and is_instance_valid(cu.ui) and not cu.ui.visibility_changed.is_connected(_on_moonlight_visibility):
++		cu.ui.visibility_changed.connect(_on_moonlight_visibility)
++
++func _open_moonlight() -> void:
++	if hud.player == null:
++		return
++	var cu = hud.player.cosmetic_ui
++	if cu == null or cu.ui == null or not is_instance_valid(cu.ui):
++		return
++	if not cu.ui.visible:
++		cu.toggle()
++
++func _on_moonlight_visibility() -> void:
++	if hud.player == null:
++		return
++	var cu = hud.player.cosmetic_ui
++	if cu == null or cu.ui == null or not is_instance_valid(cu.ui):
++		return
++	if cu.ui.visible:
++		# The Moonlight overlay is full-screen and modal. Hide the pause menu
++		# underneath so focus and the entry button tooltip do not linger above it.
++		if visible:
++			_moonlight_resume_pause = true
++			hide()
++		return
++	if _moonlight_resume_pause:
++		_moonlight_resume_pause = false
++		show()
++		_home()
++		Style.reveal(panel)
++		if resume != null and is_instance_valid(resume):
++			resume.grab_focus()
+ 
+ func _mount_console(column: VBoxContainer, header: HBoxContainer) -> void:
+ 	console = TabContainer.new()
+@@ -539,12 +602,6 @@
+ 	panel.hide()
+ 	add_child(guide)
+ 
+-func _open_pairing(origin: Button) -> void:
+-	panel.hide()
+-	var menu := DeviceMenu.new()
+-	menu.closed.connect(_restore_panel.bind(origin))
+-	add_child(menu)
+-
+ func _open_audio(origin: Button) -> void:
+ 	panel.hide()
+ 	var menu := AudioMenu.new()
+@@ -648,6 +705,21 @@
+ 	return true
+ 
+ func _input(event: InputEvent) -> void:
++	# While the Moonlight panel is open above (or while this menu is hidden
++	# beneath it), only its own input handler may act on Esc/F8.
++	if hud.player and hud.player.cosmetic_ui:
++		var moon_ui = hud.player.cosmetic_ui.ui
++		if moon_ui != null and is_instance_valid(moon_ui) and moon_ui.visible:
++			return
++	# Escape closes the HUD portrait zoom before it can open the pause menu behind it.
++	if not visible and hud.console.portrait_view and hud.console.portrait_view.visible and event.is_action_pressed("ui_cancel"):
++		var panel_ui = null
++		if hud.player and hud.player.cosmetic_ui:
++			panel_ui = hud.player.cosmetic_ui.ui
++		if not (panel_ui and panel_ui.visible):
++			hud.console._close_portrait_view()
++			get_viewport().set_input_as_handled()
++			return
+ 	if visible and not panel.visible: return
+ 	if spread.is_visible_in_tree() and event is InputEventKey and event.pressed and not event.echo and not event.get_modifiers_mask() and event.keycode in [KEY_F5,KEY_F9]:
+ 		get_viewport().set_input_as_handled()
+diff --git a/factory/portrait_panel.gd b/factory/portrait_panel.gd
+--- a/factory/portrait_panel.gd
++++ b/factory/portrait_panel.gd
+@@ -15,6 +15,7 @@
+ const SuitArt := preload("res://factory/art/hero_latex_suit.png")
+ const SuitBack := preload("res://factory/art/hero_latex_suit_back.png")
+ const BaseArt := preload("res://factory/art/hero_base.png")
++const RopeFront := preload("res://factory/art/portrait_rope_front.png")
+ const UnboundArt := preload("res://factory/art/hero_unbound.png")
+ const MarkLayers := preload("res://factory/art/portrait_mark.tres")
+ const Layers := preload("res://factory/art/portrait_layers.tres")
+@@ -99,6 +100,10 @@
+ var framed := true
+ const EggAtlas := preload("res://factory/art/portrait_eggs.png")
+ static var egg_frames := {}
++# Display-only chest plates composed at runtime, keyed by the source artwork.
++static var chest_rope_overlays: Dictionary = {}
++static var chest_belt_overlays: Dictionary = {}
++static var chest_belt_base: Image
+ var egg_material := ShaderMaterial.new()
+ var insert_layer := StandingLayer.new()
+ var insert_material := ShaderMaterial.new()
+@@ -230,7 +235,15 @@
+ 	_sync_eyes()
+ 
+ static func _uses_unbound_art(body: Body) -> bool:
+-	return body.get_parent().portrait_expression_tier() < 0 if body.get_parent() else not body.has_bindings()
++	var actor := body.get_parent()
++	if actor and body != actor.body:
++		# A cosmetic display twin is judged by the set it is actually showing.
++		if body.restraint_count > 0 or not body.active_gear.is_empty() or body.wearing_heels:
++			return false
++		for slot: StringName in [&"nipples"] + Body.Binding.EGG_SLOTS:
++			if body.is_worn(slot): return false
++		return true
++	return actor.portrait_expression_tier() < 0 if actor else not body.has_bindings()
+ 
+ static func back_slot(body: Body, rope: UpperRope = null) -> StringName:
+ 	if body.sealed_suit: return &""
+@@ -427,12 +440,14 @@
+ 	# The complete pose stays until the last piece comes off. The optional
+ 	# chest plate follows its binding even when only one front anchor is lost.
+ 	var chest_item := body.binding_at(body.chest_belt_slot())
+-	if not suited and not rope and body.upper_rope:
++	var live_upper := not suited and rope == null and body.upper_rope != null
++	if live_upper:
+ 		var worn_set := body.upper_rope
+-		var chest_rope := chest_item != null and chest_item.is_chest_rope
+ 		# Each rear plate has only a two-hand patch. Never redraw a freed hand.
+ 		var taped := body.is_worn(Body.Binding.TAPE_OUTER) or Body.Binding.TAPE_HANDS.all(body.is_worn)
+-		upper_rope = UpperRope.new(worn_set.front, worn_set.back, worn_set.grade, taped, chest_rope, false)
++		# The worn front plate never bakes the chest rope in: the independent chest
++		# piece drawn on the chest layer owns that wrap (and its own grade/colour).
++		upper_rope = UpperRope.new(worn_set.front, worn_set.back, worn_set.grade, taped, false, false)
+ 		upper_rope.from_equipment = true
+ 	suit_actor = body.get_parent() if has_suit or upper_rope else null
+ 	if not suit_actor:
+@@ -565,11 +580,32 @@
+ 	arms.texture = _belt_frame(Layers, &"arms", grade - 1, arm_belt) if grade > 0 else null
+ 	chest.texture = _belt_frame(ChestLayers, &"chest", int(full), chest_item) if chest_item and chest_item.kind == Body.Binding.Kind.BELT else null
+ 	if upper_rope:
+-		arms.texture = upper_rope.front_frame()
+-		chest.texture = null
+ 		full = false
++		if live_upper:
++			arms.texture = upper_rope.front_frame()
++			chest.texture = null
++			if chest_item and chest_item.is_chest_rope:
++				# Row 0/1 is the plain front tie; row 2/3 adds the chest rope baked
++				# in that frame's own colour. Keep only the added wrap so both the
++				# upper tie's colour and the chest rope's grade stay independent.
++				var rope_plate := _chest_rope_overlay(int(upper_rope.front), int(upper_rope.back), chest_item.level)
++				if rope_plate != null:
++					chest.texture = rope_plate
++				else:
++					# Image decoding unavailable: fall back to the original baked plate.
++					var baked := UpperRope.new(upper_rope.front, upper_rope.back, upper_rope.grade, upper_rope.taped, true, false)
++					baked.from_equipment = true
++					upper_rope = baked
++					arms.texture = upper_rope.front_frame()
++			elif chest_item and chest_item.kind == Body.Binding.Kind.BELT:
++				chest.texture = _chest_belt_overlay(_belt_frame(ChestLayers, &"chest", 0, chest_item))
++		else:
++			# Fitting previews keep their own "chest rope" toggle.
++			arms.texture = upper_rope.front_frame()
++			chest.texture = null
+ 	# The front plate owns its chest wrap. Previewing it must not change the worn motor.
+-	var show_rings := body.nipple_rings and not suited and (not upper_rope or not upper_rope.chest)
++	var wrapped_chest := chest_item != null and chest_item.is_chest_rope and (live_upper or (upper_rope != null and upper_rope.chest))
++	var show_rings := body.nipple_rings and not suited and not wrapped_chest
+ 	ring_motor = body.motor if show_rings else null
+ 	covered_ring = null if show_rings else body.motor
+ 	_sync_covered_waves()
+@@ -767,6 +803,100 @@
+ 	if binding and binding.navy:
+ 		return NavyLayers.get_frame_texture(animation, frame)
+ 	return sheet.get_frame_texture(animation + "_black" if binding and binding.advanced else animation, frame)
++
++static func _rgba_image(texture: Texture2D) -> Image:
++	if texture == null: return null
++	var image := texture.get_image()
++	if image == null: return null
++	if image.is_compressed():
++		image.decompress()
++	if image.get_format() != Image.FORMAT_RGBA8:
++		image.convert(Image.FORMAT_RGBA8)
++	return image
++
++# Compose a transparent chest-rope plate from the two baked rope front plates
++# (row 0/1 without the chest wrap, row 2/3 with it, same torso and upper tie).
++static func _chest_rope_overlay(front: int, back: int, chest_grade: int) -> Texture2D:
++	var straight := int(back == Body.Upper.Back.STRAIGHT)
++	var col := front * 3 + clampi(chest_grade, 2, 4) - 2
++	var key := "%d:%d" % [col, straight]
++	if chest_rope_overlays.has(key): return chest_rope_overlays[key]
++	var atlas := _rgba_image(RopeFront)
++	if atlas == null: return null
++	var plain := atlas.get_region(Rect2i(col * 662, 8 + straight * 544, 662, 528))
++	var wrapped := atlas.get_region(Rect2i(col * 662, 8 + (straight + 2) * 544, 662, 528))
++	if plain == null or wrapped == null: return null
++	var overlay := Image.create(662, 528, false, Image.FORMAT_RGBA8)
++	for y in 528:
++		for x in 662:
++			var a := plain.get_pixel(x, y)
++			var b := wrapped.get_pixel(x, y)
++			# Ignore the single-level colour drift of the source export.
++			var delta := maxf(maxf(absf(a.r - b.r), absf(a.g - b.g)), maxf(absf(a.b - b.b), absf(a.a - b.a)))
++			if delta >= 4.0 / 255.0:
++				overlay.set_pixel(x, y, b)
++	overlay.generate_mipmaps()
++	var texture := ImageTexture.create_from_image(overlay)
++	var plate := AtlasTexture.new()
++	plate.atlas = texture
++	plate.region = Rect2(0, 0, 662, 528)
++	plate.margin = Rect2(Vector2(0, 408), StandingLayer.CANVAS - Vector2(662, 528))
++	chest_rope_overlays[key] = plate
++	return plate
++
++# The chest-belt frames are baked relative to a reference portrait that also
++# carries arm-belt shading. Take the pixels that differ from the clean base
++# portrait, but only inside the horizontal belt band, so the broad skin fringe
++# above/below is dropped while the complete leather band and buckle survive.
++# All leather colours share one silhouette (identical alpha), so the mask is
++# derived from the red "chest" reference and applied to black/navy frames too.
++static func _chest_belt_overlay(frame: Texture2D) -> Texture2D:
++	if not (frame is AtlasTexture): return frame
++	var atlas_frame := frame as AtlasTexture
++	var key := "%s:%s" % [atlas_frame.atlas.resource_path, str(atlas_frame.region)]
++	if chest_belt_overlays.has(key): return chest_belt_overlays[key]
++	var source := _rgba_image(atlas_frame.atlas)
++	if chest_belt_base == null: chest_belt_base = _rgba_image(BaseArt)
++	if source == null or chest_belt_base == null: return frame
++	var region := Rect2i(atlas_frame.region)
++	var patch := source.get_region(region)
++	if patch == null: return frame
++	var full := 1 if region.size.y > 158 else 0
++	var reference: AtlasTexture = ChestLayers.get_frame_texture(&"chest", full)
++	var ref_region := Rect2i(reference.region)
++	var ref_source := _rgba_image(reference.atlas)
++	if ref_source == null: return frame
++	var ref_patch := ref_source.get_region(ref_region)
++	if ref_patch == null: return frame
++	# Rows measured on the 484x152 wide-belt frame (row 0 of the chest atlas).
++	# The full-arms cut is taller; its belt sits in the same relative band.
++	var row_from := 62 if full == 0 else 67
++	var row_to := 125 if full == 0 else 135
++	row_from = mini(row_from, region.size.y)
++	row_to = mini(row_to, region.size.y)
++	var origin := Vector2i(roundi(atlas_frame.margin.position.x), roundi(atlas_frame.margin.position.y))
++	var overlay := Image.create(region.size.x, region.size.y, false, Image.FORMAT_RGBA8)
++	for y in range(row_from, row_to):
++		for x in region.size.x:
++			var rp := ref_patch.get_pixel(x, y)
++			if rp.a <= 0.0: continue
++			var bx := origin.x + x
++			var by := origin.y + y
++			if bx >= 0 and by >= 0 and bx < chest_belt_base.get_width() and by < chest_belt_base.get_height():
++				var a := chest_belt_base.get_pixel(bx, by)
++				var delta := maxf(absf(a.r - rp.r), maxf(absf(a.g - rp.g), absf(a.b - rp.b)))
++				if a.a > 0.0 and delta < 48.0 / 255.0: continue
++			var c := patch.get_pixel(x, y)
++			if c.a <= 0.0: continue
++			overlay.set_pixel(x, y, c)
++	overlay.generate_mipmaps()
++	var texture := ImageTexture.create_from_image(overlay)
++	var plate := AtlasTexture.new()
++	plate.atlas = texture
++	plate.region = Rect2(0, 0, region.size.x, region.size.y)
++	plate.margin = Rect2(Vector2(origin), StandingLayer.CANVAS - Vector2(region.size))
++	chest_belt_overlays[key] = plate
++	return plate
+ 
+ func refresh_expression(body: Body) -> void:
+ 	var actor := body.get_parent()
+diff --git a/factory/run_state.gd b/factory/run_state.gd
+--- a/factory/run_state.gd
++++ b/factory/run_state.gd
+@@ -74,7 +74,9 @@
+ 		"terms":Terms.active,"term_progress":Terms.counters,"initial_alert":stage.initial_alert,"run_seconds":stage.run_seconds,"primary_family":p.body.primary_family,"binding_revision":Slots.BINDING_REVISION,
+ 		"room":stage.get_node("Floor").location_at(p.position),"seed":stage.run_seed,"vault_seed":stage.vault_seed,"prior":stage.prior_duct,"layout_revision":stage.layout_revision,
+ 		"build":{"skill_revision":Slots.SKILL_REVISION,"extra_slots":p.build.extra_slots,"extra_spell_slots":p.build.extra_spell_slots,"skills":p.build.skills.duplicate(),"points":p.build.points,"exchanged":p.build.exchanged,"sensitivity":p.build.sensitivity,"spells":[]}}
+-	if p.build.progress.preset: data.preset = true
++	var profile_slot: int = p.build.progress.slot
++	if profile_slot != 0: data.slot = profile_slot
++	if profile_slot == 1: data.preset = true
+ 	if Terms.rank(K9Save.K.KEY):
+ 		data.k9 = {"version": K9Save.VERSION, "prone": p.get_meta(&"k9_prone", false), "ack": p.get_meta(&"k9_ack", false)}
+ 	# Keep the active rank with the run so a saved finale can resume independently.
+@@ -175,8 +177,9 @@
+ 	var data: Dictionary = tree.get_meta(Slots.PENDING)
+ 	tree.remove_meta(Slots.PENDING)
+ 	# Resumed runs always credit the profile that created them.
+-	Slots.Progress.active_preset = data.get("preset",false)
+-	if actor.build.progress.preset != Slots.Progress.active_preset: actor.build = actor.Talents.new()
++	var want: int = int(data.get("slot", 1 if data.get("preset",false) else 0))
++	Slots.Progress.active_slot = want
++	if actor.build.progress.slot != want: actor.build = actor.Talents.new()
+ 	stage.resume_data = data
+ 	Terms.install(data.get("terms",{}),data.get("term_progress",{}))
+ 	stage.run_seconds = data.get("run_seconds", 0.0)
+diff --git a/factory/save_menu.gd b/factory/save_menu.gd
+--- a/factory/save_menu.gd
++++ b/factory/save_menu.gd
+@@ -294,7 +294,9 @@
+ 
+ func _slot_flags(record: Dictionary) -> String:
+ 	var flags := PackedStringArray()
+-	if record.data.get("preset",false): flags.append(tr("预设局"))
++	var id: int = int(record.data.get("slot", 1 if record.data.get("preset",false) else 0))
++	if id == 1: flags.append(tr("预设局"))
++	elif id >= 2: flags.append(tr("槽位 %d") % id)
+ 	if record.data.debug: flags.append("调试")
+ 	if record.get("backup",false): flags.append("备份")
+ 	return " · ".join(flags)
+@@ -307,6 +309,7 @@
+ 		var duration := "%02d:%02d:%02d" % [seconds/3600,seconds/60%60,seconds%60] if data.has("run_seconds") else ""
+ 		record.data = {"time":data.time, "room":data.room, "debug":data.debug, "duration":duration, "alert":data.shift.alert}
+ 		if data.get("preset",false): record.data.preset = true
++		if data.has("slot"): record.data.slot = data.slot
+ 	records[i] = record
+ 	var caption: String = record.get("error","空存档")
+ 	if record.has("data"):
+diff --git a/factory/save_slots.gd b/factory/save_slots.gd
+--- a/factory/save_slots.gd
++++ b/factory/save_slots.gd
+@@ -188,6 +188,7 @@
+ 
+ static func _can_restore(data: Dictionary) -> bool:
+ 	if not data.get("preset",false) is bool: return false
++	if data.has("slot") and (not data.slot is int or data.slot < 0 or data.slot > Progress.MAX_SLOT): return false
+ 	if data.has("vault_seed") and (not data.vault_seed is int or data.vault_seed < 0): return false
+ 	var revision: Variant = data.get("binding_revision",1)
+ 	if not revision is int or revision < 1 or revision > BINDING_REVISION: return false
+@@ -348,9 +349,9 @@
+ 		return false
+ 	if not items.held is Array or items.held.size() != 4 or not items.pockets is Array:
+ 		return false
+-	var pocket_count := Inventory.pocket_capacity(data.build.points.z)
+-	# Older runs always serialized two slots, including unused ones below rank 5.
+-	if items.pockets.size() != pocket_count and (items.pockets.size() != 2 or (pocket_count == 1 and items.pockets[1] != 0)):
++	# Modded runs serialize all eight pocket slots. Accept official 0.03fix saves
++	# (1/2/3 active pockets) and older layouts too; restore() pads them to eight.
++	if items.pockets.size() not in [1, 2, 3, 4, 8]:
+ 		return false
+ 	for row in items.records:
+ 		if not row is Array or row.size() < 8: return false
+diff --git a/factory/struggle_trial.gd b/factory/struggle_trial.gd
+--- a/factory/struggle_trial.gd
++++ b/factory/struggle_trial.gd
+@@ -446,7 +446,7 @@
+ 		get_tree().paused = true
+ 	inspector.hide()
+ 	target_slot = slot if live else inspector.selected
+-	portrait.present(inspector.body, target_slot, binding if live else null)
++	portrait.present(inspector.body.get_parent().view_body(), target_slot, binding if live else null)
+ 	shade.show()
+ 	if not _switching_round:
+ 		if _entry_tween and _entry_tween.is_valid():
+@@ -1095,4 +1095,3 @@
+ 		_finish_round()
+ 	if round_state.phase != Round.Phase.READY:
+ 		board.queue_redraw()
+-
+diff --git a/factory/talent_menu.gd b/factory/talent_menu.gd
+--- a/factory/talent_menu.gd
++++ b/factory/talent_menu.gd
+@@ -228,7 +228,7 @@
+ 	preset_panel.set_anchors_and_offsets_preset(PRESET_CENTER,PRESET_MODE_KEEP_SIZE)
+ 	move_child(page_tabs,-1)
+ 	preset_panel.draw.connect(_draw_presets)
+-	_label(preset_panel,Rect2(976,22,280,60),tr("预设档" if build.progress.preset else "个人档")+"　Lv.%d"%build.progress.level,21,Style.Print,HORIZONTAL_ALIGNMENT_RIGHT)
++	_label(preset_panel,Rect2(976,22,280,60),Build.Progress.slot_name(build.progress.slot)+"　Lv.%d"%build.progress.level,21,Style.Print,HORIZONTAL_ALIGNMENT_RIGHT)
+ 	_label(preset_panel,Rect2(32,115,400,60),"天赋预设",29,Art.Gold,HORIZONTAL_ALIGNMENT_LEFT,true)
+ 	_label(preset_panel,Rect2(976,115,280,60),"当前配点",25,Art.Jade)
+ 	preset_list = PresetList.new()
 diff --git a/factory/title_screen.gd b/factory/title_screen.gd
-index 9a388b3..df92136 100644
 --- a/factory/title_screen.gd
 +++ b/factory/title_screen.gd
 @@ -1,66 +1,65 @@
@@ -1559,17 +2542,19 @@ index 9a388b3..df92136 100644
 -@onready var debug_button: Button = $Menu/Actions/Debug
 -@onready var abilities: Button = $Menu/Actions/Abilities
 -@onready var exit_button: Button = $Menu/Exit
+-
+-const Loot := preload("res://factory_loot.gd")
+-const Alert := preload("res://factory/alert_rules.gd")
+-
+-func _ready() -> void:
 +@onready var start_button: Button = $Menu / Actions / Start
 +@onready var debug_button: Button = $Menu / Actions / Debug
 +@onready var abilities: Button = $Menu / Actions / Abilities
 +@onready var exit_button: Button = $Menu / Exit
- 
--const Loot := preload("res://factory_loot.gd")
--const Alert := preload("res://factory/alert_rules.gd")
++
 +const Loot: = preload("res://factory_loot.gd")
 +const Alert: = preload("res://factory/alert_rules.gd")
- 
--func _ready() -> void:
++
 +func _ready() -> void :
  	Terms.install()
  	AudioMenu.Mix.route(&"Master")
@@ -1578,7 +2563,7 @@ index 9a388b3..df92136 100644
  	character.texture = Portrait
  	character.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
  	character.flip_h = true
-@@ -72,113 +71,110 @@ func _ready() -> void:
+@@ -72,113 +71,110 @@
  	_layout_cover()
  	$Menu.draw.connect(_draw_menu)
  	_add_comet()
@@ -1615,8 +2600,9 @@ index 9a388b3..df92136 100644
 -	var pairing := _appearance_button("DevicePair",128)
 -	DeviceMenu.bind_entry(pairing)
 -	pairing.pressed.connect(_open_pairing.bind(pairing))
- 
+-
 -	var load_button := Button.new()
++
 +	var load_button: = Button.new()
  	load_button.name = "Load"
  	load_button.text = "读档"
@@ -1707,9 +2693,10 @@ index 9a388b3..df92136 100644
 +	hardcore.toggled.connect( func(enabled: bool):
  		_refresh_alert()
 -		rule.add_theme_color_override("font_color",Finish.Gold if enabled else Finish.Quiet)
-+		rule.add_theme_color_override("font_color", Finish.Gold if enabled else Finish.Quiet)
- 	)
+-	)
 -	number.value_changed.connect(func(amount:float):
++		rule.add_theme_color_override("font_color", Finish.Gold if enabled else Finish.Quiet)
++	)
 +	number.value_changed.connect( func(amount: float):
  		Alert.initial = int(amount)
 -		var tier := Alert.tier_for(Alert.initial)
@@ -1724,19 +2711,21 @@ index 9a388b3..df92136 100644
 +		bonus.add_theme_color_override("font_color", Finish.Gold if amount > 0 else Finish.Quiet)
  		level.text = Alert.NAMES[tier]
 -		level.add_theme_color_override("font_color",Strip.Tones[tier])
-+		level.add_theme_color_override("font_color", Strip.Tones[tier])
- 	)
+-	)
 -	var last: Dictionary = presets.entries.get(Presets.LAST,{})
 -	draft = last.get("selected",{}).duplicate()
 -	number.set_value_no_signal(last.get("alert",0))
++		level.add_theme_color_override("font_color", Strip.Tones[tier])
++	)
 +	var last: Dictionary = presets.entries.get(Presets.LAST, {})
 +	draft = last.get("selected", {}).duplicate()
 +	number.set_value_no_signal(last.get("alert", 0))
  	number.value_changed.emit(number.value)
 -	hardcore.button_pressed = last.get("hardcore",false)
-+	hardcore.button_pressed = last.get("hardcore", false)
- 
+-
 -	start_button.get_node("Arrow").add_theme_color_override("font_color",Finish.Ink)
++	hardcore.button_pressed = last.get("hardcore", false)
++
 +	start_button.get_node("Arrow").add_theme_color_override("font_color", Finish.Ink)
  	_style_button(start_button, true)
 -	load_button.size = Vector2(126,72)
@@ -1747,7 +2736,7 @@ index 9a388b3..df92136 100644
  		_style_button(debug_button, false)
  		debug_button.add_theme_color_override("font_color", Finish.Quiet)
  		debug_button.pressed.connect(_launch.bind(DebugScene))
-@@ -186,78 +182,78 @@ func _ready() -> void:
+@@ -186,146 +182,167 @@
  		debug_button.free()
  		debug_button = null
  	exit_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
@@ -1778,6 +2767,8 @@ index 9a388b3..df92136 100644
 -		var ink := Color("#ffb7c7") if exit_button.is_hovered() else Finish.Quiet
 -		exit_button.draw_arc(c,11,-1,PI+1,36,ink,2,true)
 -		exit_button.draw_line(c+Vector2(0,-14),c,ink,2,true)
+-	)
+-	var audio := Button.new()
 +	exit_button.size = Vector2(54, 50)
 +	_style_button(exit_button, false)
 +	exit_button.draw.connect( func():
@@ -1785,8 +2776,7 @@ index 9a388b3..df92136 100644
 +		var ink: = Color("#ffb7c7") if exit_button.is_hovered() else Finish.Quiet
 +		exit_button.draw_arc(c, 11, -1, PI + 1, 36, ink, 2, true)
 +		exit_button.draw_line(c + Vector2(0, -14), c, ink, 2, true)
- 	)
--	var audio := Button.new()
++	)
 +	var audio: = Button.new()
  	audio.name = "Audio"
  	audio.tooltip_text = "音量、按键与画面设置"
@@ -1868,12 +2858,21 @@ index 9a388b3..df92136 100644
  	_fit_captions()
  	start_button.grab_focus()
  	Finish.reveal($Menu)
-@@ -266,66 +262,66 @@ func _ready() -> void:
+ 	if get_tree().has_meta(&"load_error"):
+ 		_open_saves()
  
++const TransferPanel := preload("res://factory/save_transfer_test.gd")
  var profile_level: int
  
 -func _add_profile_switch(profile: Build.Progress) -> void:
 -	var button := Button.new()
++func _select_profile(id: int) -> void:
++	var old: int = Build.Progress.active_slot
++	Build.Progress.active_slot = id
++	if get_tree().reload_current_scene() != OK:
++		Build.Progress.active_slot = old if Build.Progress.slot_exists(old) else 0
++		$Menu.show()
++
 +func _add_profile_switch(profile: Build.Progress) -> void :
 +	var button: = Button.new()
  	button.name = "Profile"
@@ -1882,12 +2881,13 @@ index 9a388b3..df92136 100644
 +	button.position = Vector2(482, 29)
 +	button.size = Vector2(222, 52)
  	profile_level = profile.level
- 	button.tooltip_text = "切换到个人档" if profile.preset else "切换到预设档"
+-	button.tooltip_text = "切换到个人档" if profile.preset else "切换到预设档"
 -	button.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
 -	button.add_theme_font_size_override("font_size",20)
 -	_style_button(button,false)
 -	if profile.preset: button.add_theme_color_override("font_color",Night.Gold)
 -	for state in ["normal","hover","pressed"]:
++	button.tooltip_text = "选择养成档案"
 +	button.add_theme_font_override("font", $Menu / Location.get_theme_font("font"))
 +	button.add_theme_font_size_override("font_size", 20)
 +	_style_button(button, false)
@@ -1902,11 +2902,25 @@ index 9a388b3..df92136 100644
 +		var ink: = Night.Gold if profile.preset else Finish.Highlight
 +		button.draw_polyline(PackedVector2Array([Vector2(178, 21), Vector2(199, 21), Vector2(193, 15)]), ink, 2, true)
 +		button.draw_polyline(PackedVector2Array([Vector2(199, 31), Vector2(178, 31), Vector2(184, 37)]), ink, 2, true)
++	)
++	var choices := PopupMenu.new()
++	choices.add_theme_font_override("font", $Menu / Location.get_theme_font("font"))
++	choices.add_theme_font_size_override("font_size", 23)
++	choices.add_theme_constant_override("v_separation", 16)
++	button.add_child(choices)
++	choices.id_pressed.connect(func(id: int):
++		if id != Build.Progress.active_slot: _select_profile(id)
  	)
--	button.pressed.connect(func():
-+	button.pressed.connect( func():
- 		Build.Progress.active_preset = not profile.preset
- 		if get_tree().reload_current_scene() != OK: Build.Progress.active_preset = profile.preset
+ 	button.pressed.connect(func():
+-		Build.Progress.active_preset = not profile.preset
+-		if get_tree().reload_current_scene() != OK: Build.Progress.active_preset = profile.preset
++		choices.clear()
++		for id in Build.Progress.list_slots():
++			choices.add_radio_check_item(TransferPanel.slot_caption(Build.Progress.profile_prefix, id), id)
++			choices.set_item_checked(choices.item_count - 1, id == Build.Progress.active_slot)
++		var rect: Rect2 = button.get_global_rect()
++		choices.max_size = Vector2i(480, 640)
++		choices.popup(Rect2i(Vector2i(rect.position + Vector2(0, rect.size.y)), Vector2i(320, mini(640, 16 + 52 * choices.item_count))))
  	)
  	$Menu.add_child(button)
  
@@ -1954,13 +2968,14 @@ index 9a388b3..df92136 100644
 -			var label := tr("硬核") if medal_hard else tr("普通模式")
 -			var caption := "%s  %d" % [label,best] if best or medal_hard else tr("徽章")
 -			button.draw_string(Medals.Body,Vector2(0,101),caption,HORIZONTAL_ALIGNMENT_CENTER,144,20,Night.Gold)
+-	)
+-	button.pressed.connect(func():
 +			Medals.Art.paint(button, at, 90, 0)
 +			var best: = medal_profile.best_danger(medal_hard)
 +			var label: = tr("硬核") if medal_hard else tr("普通模式")
 +			var caption: = "%s  %d" % [label, best] if best or medal_hard else tr("徽章")
 +			button.draw_string(Medals.Body, Vector2(0, 101), caption, HORIZONTAL_ALIGNMENT_CENTER, 144, 20, Night.Gold)
- 	)
--	button.pressed.connect(func():
++	)
 +	button.pressed.connect( func():
  		$Menu.hide()
 -		var menu := Medals.new()
@@ -1973,7 +2988,7 @@ index 9a388b3..df92136 100644
  			$Menu.show()
  			button.grab_focus()
  		)
-@@ -333,167 +329,167 @@ func _add_medal(profile: Build.Progress) -> void:
+@@ -333,167 +350,195 @@
  	)
  	$Menu.add_child(button)
  
@@ -2009,6 +3024,34 @@ index 9a388b3..df92136 100644
  	$Menu.add_child(history)
  	utility_controls.append(history)
 -	utility_controls.append_array([$Menu/Warehouse,$Menu/Catalog,$Menu/Help,$Menu/Audio,$Menu/MapMarker])
++	var transfer: = Button.new()
++	transfer.name = "SaveTransferTest"
++	transfer.text = "存档管理"
++	transfer.position = Vector2(246, 426)
++	transfer.size = Vector2(200, 64)
++	transfer.add_theme_font_override("font", $Menu / Location.get_theme_font("font"))
++	transfer.add_theme_font_size_override("font_size", 22)
++	_style_button(transfer, false)
++	transfer.pressed.connect( func():
++		var panel = TransferPanel.new()
++		panel.setup($Menu / Location.get_theme_font("font"), Build.Progress.profile_prefix, Build.Progress.active_slot)
++		panel.slot_changed.connect(func(id: int):
++			panel.queue_free()
++			_select_profile(id)
++		)
++		panel.closed.connect( func():
++			# Refresh cached progress and opening rules after replacing the active profile.
++			if panel.current_replaced:
++				_select_profile(Build.Progress.active_slot)
++				return
++			$Menu.show()
++			transfer.grab_focus()
++		)
++		$Menu.hide()
++		add_child(panel)
++	)
++	$Menu.add_child(transfer)
++	utility_controls.append(transfer)
 +	utility_controls.append_array([$Menu / Warehouse, $Menu / Catalog, $Menu / Help, $Menu / Audio, $Menu / MapMarker])
  	if debug_button: utility_controls.append(debug_button)
 -	if $Menu/Resolution.visible: utility_controls.append($Menu/Resolution)
@@ -2071,12 +3114,13 @@ index 9a388b3..df92136 100644
 -	var label := tr("硬核模式") if hardcore.button_pressed else tr("初始警戒")
 -	alert_button.text = "%s　%d" % [label,Alert.initial]
 -	alert_button.add_theme_color_override("font_color",Night.Gold if hardcore.button_pressed else Finish.Print)
+-
+-func _show_alert(open: bool) -> void:
 +func _refresh_alert() -> void :
 +	var label: = tr("硬核模式") if hardcore.button_pressed else tr("初始警戒")
 +	alert_button.text = "%s　%d" % [label, Alert.initial]
 +	alert_button.add_theme_color_override("font_color", Night.Gold if hardcore.button_pressed else Finish.Print)
- 
--func _show_alert(open: bool) -> void:
++
 +func _show_alert(open: bool) -> void :
  	alert_button.set_pressed_no_signal(open)
  	for control in alert_controls: control.visible = open
@@ -2208,9 +3252,10 @@ index 9a388b3..df92136 100644
  	credits_view.hide()
  	$Menu.show()
 -	$Menu/Credits.grab_focus()
-+	$Menu / Credits.grab_focus()
- 
+-
 -func _input(event: InputEvent) -> void:
++	$Menu / Credits.grab_focus()
++
 +func _input(event: InputEvent) -> void :
  	if not credits_view.visible and not ($Menu.visible and (back_button.visible or alert_button.button_pressed)): return
  	var secondary: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT
@@ -2219,26 +3264,27 @@ index 9a388b3..df92136 100644
  	var cancel: bool = event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_B
  	if secondary or cancel or event.is_action_pressed("ui_cancel"):
  		get_viewport().set_input_as_handled()
-@@ -503,25 +499,25 @@ func _input(event: InputEvent) -> void:
+@@ -503,25 +548,25 @@
  			_show_alert(false)
  			alert_button.grab_focus()
  
 -func _refresh_bonus() -> void:
 -	var rates := Loot.media_bonus(Alert.initial)
 -	$Menu/MediaBonus.text = tr("资料与录像带　罕见 +%s%%　稀有 +%s%%") % [String.num(rates.x / 100.0,2),String.num(rates.y / 100.0,2)]
-+func _refresh_bonus() -> void :
-+	var rates: = Loot.media_bonus(Alert.initial)
-+	$Menu / MediaBonus.text = tr("资料与录像带　罕见 +%s%%　稀有 +%s%%") % [String.num(rates.x / 100.0, 2), String.num(rates.y / 100.0, 2)]
-+
-+func _fit_captions() -> void :
-+	$Menu / Profile.text = "%s    Lv.%d" % [tr("预设档" if Build.Progress.active_preset else "个人档"), profile_level]
- 
+-
 -func _fit_captions() -> void:
 -	$Menu/Profile.text = "%s    Lv.%d" % [tr("预设档" if Build.Progress.active_preset else "个人档"),profile_level]
 -	# The drawn symbols reserve space even when a translated label is longer.
 -	for button: Button in [start_button,abilities,$Menu/Load,$Menu/Audio,$Menu/Help,$Menu/Catalog]:
 -		var points := 28 if button == start_button else 22
 -		var span := button.size.x - (64 if button == $Menu/Load else 54)
++func _refresh_bonus() -> void :
++	var rates: = Loot.media_bonus(Alert.initial)
++	$Menu / MediaBonus.text = tr("资料与录像带　罕见 +%s%%　稀有 +%s%%") % [String.num(rates.x / 100.0, 2), String.num(rates.y / 100.0, 2)]
++
++func _fit_captions() -> void :
++	$Menu / Profile.text = "%s    Lv.%d" % [Build.Progress.slot_name(Build.Progress.active_slot), profile_level]
++
 +	for button: Button in [start_button, abilities, $Menu / Load, $Menu / Audio, $Menu / Help, $Menu / Catalog]:
 +		var points: = 28 if button == start_button else 22
 +		var span: = button.size.x - (64 if button == $Menu / Load else 54)
@@ -2252,14 +3298,15 @@ index 9a388b3..df92136 100644
 +		while points > 16 and font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x > span:
  			points -= 1
 -		button.add_theme_font_size_override("font_size",points)
-+		button.add_theme_font_size_override("font_size", points)
- 
+-
 -func _notification(what: int) -> void:
++		button.add_theme_font_size_override("font_size", points)
++
 +func _notification(what: int) -> void :
  	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
  		_refresh_bonus()
  		_refresh_alert()
-@@ -533,267 +529,260 @@ func _notification(what: int) -> void:
+@@ -533,267 +578,260 @@
  			Device.navigate_back(get_viewport())
  
  func _appearance_button(id: String, width: float) -> Button:
@@ -2440,12 +3487,13 @@ index 9a388b3..df92136 100644
 -func _enter(keys: Array, scene: String) -> void:
 -	# Defer the scene switch until the talent menu has finished closing.
 -	_start.call_deferred(keys,scene)
+-
+-func _start(keys: Array, scene: String) -> void:
+-	var tree := get_tree()
 +func _enter(keys: Array, scene: String) -> void :
 +
 +	_start.call_deferred(keys, scene)
- 
--func _start(keys: Array, scene: String) -> void:
--	var tree := get_tree()
++
 +func _start(keys: Array, scene: String) -> void :
 +	var tree: = get_tree()
  	if tree.change_scene_to_file(scene) != OK:
@@ -2457,11 +3505,12 @@ index 9a388b3..df92136 100644
  	if scene != DebugScene:
 -		presets.start(tree,draft,Alert.initial,Alert.hardcore_requested)
 -		tree.set_meta(Terms.DRAFT_SEED,opening_seed)
-+		presets.start(tree, draft, Alert.initial, Alert.hardcore_requested)
-+		tree.set_meta(Terms.DRAFT_SEED, opening_seed)
- 
+-
 -func _guide_link(caption: String, x: int, help: bool) -> void:
 -	var button := Button.new()
++		presets.start(tree, draft, Alert.initial, Alert.hardcore_requested)
++		tree.set_meta(Terms.DRAFT_SEED, opening_seed)
++
 +func _guide_link(caption: String, x: int, help: bool) -> void :
 +	var button: = Button.new()
  	button.name = "Help" if help else "Catalog"
@@ -2486,12 +3535,14 @@ index 9a388b3..df92136 100644
 +			button.draw_string(button.get_theme_font("font"), Vector2(20, 35), "?", HORIZONTAL_ALIGNMENT_CENTER, 10, 18, tint)
  		else:
 -			Finish.draw_book(button, Vector2(25,28))
-+			Finish.draw_book(button, Vector2(25, 28))
- 	)
+-	)
 -	button.pressed.connect(_open_guide.bind(button,help))
-+	button.pressed.connect(_open_guide.bind(button, help))
- 
+-
 -func _open_guide(origin: Button, help: bool) -> void:
++			Finish.draw_book(button, Vector2(25, 28))
++	)
++	button.pressed.connect(_open_guide.bind(button, help))
++
 +func _open_guide(origin: Button, help: bool) -> void :
  	if not $Menu.visible: return
 -	var guide_script := load(GuidePath) as GDScript
@@ -2632,13 +3683,14 @@ index 9a388b3..df92136 100644
 -	for side in [-1,1]:
 -		Night.line(menu, Vector2(390+side*19,divider_y),Vector2(390+side*318,divider_y), Color("#aca7d792"))
 -	Finish.spark(menu, Vector2(390,divider_y),9,Night.Gold)
+-
+-func _add_comet() -> void:
+-	var comet := Node2D.new()
 +	var divider_y: = (LinksY + 56 + SettingsY) * 0.5
 +	for side in [-1, 1]:
 +		Night.line(menu, Vector2(390 + side * 19, divider_y), Vector2(390 + side * 318, divider_y), Color("#aca7d792"))
 +	Finish.spark(menu, Vector2(390, divider_y), 9, Night.Gold)
- 
--func _add_comet() -> void:
--	var comet := Node2D.new()
++
 +func _add_comet() -> void :
 +	var comet: = Node2D.new()
  	$Menu.add_child(comet)
@@ -2646,9 +3698,10 @@ index 9a388b3..df92136 100644
 +	comet.draw.connect( func():
  		Finish.spark(comet, Vector2.ZERO, 8, Night.Gold)
 -		comet.draw_circle(Vector2.ZERO, 11, Color("#ffdea01c"), true,-1,true)
-+		comet.draw_circle(Vector2.ZERO, 11, Color("#ffdea01c"), true, -1, true)
- 	)
+-	)
 -	var move := func(t:float):
++		comet.draw_circle(Vector2.ZERO, 11, Color("#ffdea01c"), true, -1, true)
++	)
 +	var move: = func(t: float):
  		if not comet.is_visible_in_tree(): return
 -		comet.position = Vector2(364,233) + (Vector2.from_angle(t)*Vector2(325,117)).rotated(-.29)
@@ -2658,3 +3711,695 @@ index 9a388b3..df92136 100644
  	move.call(0.0)
 -	comet.create_tween().set_loops().tween_method(move,0.0,TAU,17.0)
 +	comet.create_tween().set_loops().tween_method(move, 0.0, TAU, 17.0)
+diff --git a/mods/k9/distribution.gd b/mods/k9/distribution.gd
+--- a/mods/k9/distribution.gd
++++ b/mods/k9/distribution.gd
+@@ -11,9 +11,57 @@
+ const HIND := &"thigh_root"
+ const ENTRY := &"k9.set"
+ 
++# Plan both accessories in order. An existing tail does not consume another
++# slot, and an occupied egg slot must never be confused with the next free one.
++static func _accessory_slots(body, slots: Array) -> void:
++	if not body.is_worn(&"eyes"): slots.append(&"eyes")
++	if body.blocked_by_chastity(&"anus_inner"): return
++	var needs_tail := true
++	for point in body.egg_slots():
++		if body.binding_at(point).kind == B.Kind.K9_TAIL: needs_tail = false
++	var count := int(needs_tail)
++	if body.egg_slots(&"vagina_inner").is_empty() and not body.is_worn(&"vagina_inner"):
++		count += 1
++	for point in B.EGG_SLOTS:
++		if count == 0: break
++		if not body.is_worn(point):
++			slots.append(point)
++			count -= 1
++
++static func _gag_slots(body, slots: Array) -> void:
++	slots.append(&"mouth")
++	for point in [B.PLUG_CORE, B.MUZZLE]:
++		if body.is_worn(point): slots.append(point)
++
++static func _opening_blocked(rules, body, rng: RandomNumberGenerator) -> bool:
++	if body.block_new_bindings: return true
++	if not is_instance_valid(body.cosmetic_block_source): return false
++	var slots := [FRONT, HIND]
++	_gag_slots(body, slots)
++	_accessory_slots(body, slots)
++	if rules.order.has("heels"): slots.append_array([&"footwear", &"sole", &"toes"])
++	if body._appearance_blocked(slots): return true
++	# Extra starting pieces are random. Use the same clean model as the title
++	# preview and a private RNG so a refusal never advances the live stream.
++	if rules.order.get("extra", 0) > 0:
++		var model = body.get_script().new()
++		model.primary_family = body.primary_family
++		var roll := RandomNumberGenerator.new()
++		roll.seed = rng.seed
++		roll.state = rng.state
++		_issue_opening(rules, model, roll)
++		var blocked: bool = body._appearance_blocked(model._worn.keys())
++		model.free()
++		return blocked
++	return false
++
++static func opening(rules, body, rng: RandomNumberGenerator) -> void:
++	if not _opening_blocked(rules, body, rng):
++		_issue_opening(rules, body, rng)
++
+ # The title preview passes the draft, before RunState installs it. Scope the
+ # draft modifiers to this synchronous call and keep the live counters intact.
+-static func opening(rules, body, rng: RandomNumberGenerator) -> void:
++static func _issue_opening(rules, body, rng: RandomNumberGenerator) -> void:
+ 	var selection: Dictionary = rules.order
+ 	var mode: int = selection[K.KEY]
+ 	var previous := Terms.active
+@@ -60,21 +108,58 @@
+ 	return (not ARMS.any(body.is_worn) or not A.LEGS.any(body.is_worn)
+ 		or (ARMS.all(body.is_worn) and A.LEGS.all(body.is_worn)))
+ 
++static func _front_slots(full: bool) -> Array:
++	var slots := [FRONT] + B.Upper.SHOULDERS + B.Upper.INNER_SHOULDERS.values() + B.SLEEVE_BANDS.keys() + A.HAND
++	if full: slots.append_array(ARMS)
++	return slots
++
+ static func _clear_front(body, full: bool) -> void:
+ 	# A prayer sleeve can carry a liner. Remove the whole conflicting stack.
+ 	body._erase_upper_rope(true)
+-	body._erase_equipment(FRONT)
+-	for slot in B.Upper.SHOULDERS + B.Upper.INNER_SHOULDERS.values() + B.SLEEVE_BANDS.keys() + A.HAND:
++	for slot in _front_slots(full):
+ 		body._erase_equipment(slot)
+-	if full:
+-		for slot in ARMS: body._erase_equipment(slot)
++
++static func _replace_paw(body, slot: StringName, plus: bool) -> bool:
++	var existing = body.binding_at(slot)
++	return not existing or existing.k9_spec.is_empty() or (plus and existing.k9_spec != C.PLUS)
++
++static func _replace_gag(body) -> bool:
++	var current = body.binding_at(&"mouth")
++	return not (current and current.dildo_gag and current.kind in [B.Kind.BALL_GAG,B.Kind.HARNESS_GAG])
++
++# Check the entire batch before the first removal, signal, or random draw.
++# A custody upgrade may remove a suit before entering fit().
++static func _fit_blocked(body, custody: bool, plus: bool) -> bool:
++	if body.block_new_bindings: return true
++	if not is_instance_valid(body.cosmetic_block_source): return false
++	var slots := []
++	if custody and body.is_worn(B.SUIT_FRONT): slots.append(B.SUIT_FRONT)
++	var first := not A.present(body)
++	var front := not A.front(body)
++	if (front or plus) and _replace_paw(body, FRONT, plus):
++		slots.append_array(_front_slots(not has_paw(body)))
++		for point in body._worn:
++			var piece = body.binding_at(point)
++			if piece.upper_rope or piece.is_chest_rope: slots.append(point)
++		var hook = body.binding_at(B.BEADS)
++		if hook and hook.kind == B.Kind.ANAL_HOOK:
++			for wrist in [&"wrist", B.Upper.WRIST_SLOT]:
++				if body.hook_anchor(wrist, body.binding_at(wrist)):
++					slots.append(B.BEADS)
++					break
++	if (first or custody or not front) and _replace_paw(body, HIND, plus):
++		slots.append_array(A.LEGS)
++		if body.is_worn(B.WAND): slots.append(B.WAND)
++	if first and _replace_gag(body): _gag_slots(body, slots)
++	_accessory_slots(body, slots)
++	return body._appearance_blocked(slots)
+ 
+ static func _fit_paw(body, front: bool, alert: int, full: bool, plus: bool) -> StringName:
+ 	var slot := FRONT if front else HIND
++	if not _replace_paw(body, slot, plus): return &""
+ 	var existing = body.binding_at(slot)
+ 	var locked := alert >= 70 and not plus
+ 	if existing and not existing.k9_spec.is_empty():
+-		if not plus or existing.k9_spec == C.PLUS: return &""
+ 		locked = existing.has_lock
+ 	if front:
+ 		_clear_front(body,full)
+@@ -90,6 +175,7 @@
+ 	if rules.value < 50 and not has_paw(body): return &""
+ 	if rules.value >= 100 and not (custody and plus and Terms.rank(K.KEY) == 3): return &""
+ 	if not custody and not has_paw(body) and not eligible(body,rules.value): return &""
++	if _fit_blocked(body, custody, plus): return &""
+ 	var first := not A.present(body)
+ 	var full := first or custody
+ 	var front := not A.front(body)
+@@ -98,13 +184,11 @@
+ 	if full or not front:
+ 		var other := _fit_paw(body,false,rules.value,full,plus)
+ 		if added == &"": added = other
+-	if first:
+-		var current = body.binding_at(&"mouth")
+-		if not (current and current.dildo_gag and current.kind in [B.Kind.BALL_GAG,B.Kind.HARNESS_GAG]):
+-			body._erase_equipment(&"mouth")
+-			var gag := B.new(B.Kind.BALL_GAG if rng.randi_range(0,1) == 0 else B.Kind.BIT_GAG)
+-			gag.has_lock = rules.tier == 3
+-			body._commit_binding(&"mouth",gag)
++	if first and _replace_gag(body):
++		body._erase_equipment(&"mouth")
++		var gag := B.new(B.Kind.BALL_GAG if rng.randi_range(0,1) == 0 else B.Kind.BIT_GAG)
++		gag.has_lock = rules.tier == 3
++		body._commit_binding(&"mouth",gag)
+ 	_accessories(body,rules.tier,rng,false)
+ 	return added
+ 
+@@ -114,11 +198,29 @@
+ 		if item and B.K9_IDS.has(item.kind): body._erase_equipment(slot)
+ 	body._refresh_equipment()
+ 
++# Plan the suit transition before any paw, tail, ankle or suit is removed.
++static func _suit_blocked(body, iron: bool, retire: bool) -> bool:
++	var slots := []
++	if retire:
++		for point in [FRONT,HIND] + B.EGG_SLOTS:
++			var piece = body.binding_at(point)
++			if piece and B.K9_IDS.has(piece.kind): slots.append(point)
++		if body.is_worn(HIND) and HIND in slots and body.is_worn(B.WAND):
++			slots.append(B.WAND)
++	if not body.is_worn(B.SUIT_FRONT) or (iron and not body.sealed_suit):
++		slots.append(B.SUIT_FRONT)
++		if body.wearing_stocks: slots.append(&"ankle")
++		if body.upper_rope and body.upper_back_method not in [-1, B.Upper.Back.STRAIGHT] and not body.wearing_prayer_bag():
++			for point in body._worn:
++				if body.binding_at(point).upper_rope: slots.append(point)
++	return body._appearance_blocked(slots)
++
+ # Called after the custody alert increase, before constructing the fitting queue.
+-static func prepare_custody(body, rules, rng: RandomNumberGenerator, iron: bool) -> void:
++static func prepare_custody(body, rules, rng: RandomNumberGenerator, iron: bool) -> bool:
+ 	var mode := Terms.rank(K.KEY)
+-	if body.miracle_rank >= 2: return
++	if body.miracle_rank >= 2: return true
+ 	if mode and rules.value == 100 and not (iron and mode == 3):
++		if _suit_blocked(body, iron, true): return false
+ 		if A.present(body): _remove_k9(body)
+ 		if not iron and not body.is_worn(B.SUIT_FRONT):
+ 			if body.wearing_stocks: body._remove_binding(&"ankle")
+@@ -126,15 +228,20 @@
+ 				body.upper_rope.back = B.Upper.Back.STRAIGHT
+ 				body._refresh_equipment()
+ 	elif mode == 3 and rules.value >= 50:
++		if _fit_blocked(body, true, iron): return false
+ 		if body.is_worn(B.SUIT_FRONT): body._remove_binding(B.SUIT_FRONT)
+ 		fit(body,rules,rng,true,iron)
+-		return
++		return true
+ 	elif mode and A.front(body) != A.hind(body):
++		if _fit_blocked(body, false, false): return false
+ 		fit(body,rules,rng)
++	elif mode and iron and not A.present(body) and _suit_blocked(body, true, false):
++		return false
+ 	if iron: body.fit_iron_suit()
++	return true
+ 
+ static func custody_slots(body, rules, rng: RandomNumberGenerator, iron: bool) -> Array:
+-	prepare_custody(body,rules,rng,iron)
++	if not prepare_custody(body,rules,rng,iron): return []
+ 	var slots: Array = rules.uniform_slots(body,rng,true)
+ 	if A.present(body):
+ 		slots = slots.filter(func(point): return not A.blocks(body,point))
+diff --git a/player/body_parts.gd b/player/body_parts.gd
+--- a/player/body_parts.gd
++++ b/player/body_parts.gd
+@@ -5,6 +5,19 @@
+ const Terms := preload("res://factory/terms.gd")
+ 
+ const BuildMode := preload("res://factory/build_mode.gd")
++
++# Cosmetic showcase twin: every restraint kind/material may be fitted for display only.
++var free_kinds := false
++# Strict appearance mode: while the display twin is showing, gameplay must not add
++# to or overwrite the real body's restraints. Removal and save/inspection restore
++# keep working, and the appearance panel releases the real body on「解除所有拘束」.
++var block_new_bindings := false
++# Slot-level appearance shield used by the pure-cosmetic workshop edition.
++# Set to Player.cosmetic_body while pure appearance is active. Every application
++# below checks the slots it is about to write (and any slots it would clear as
++# part of the same fitting); if any of those slots is occupied in the twin, the
++# whole application is refused. Slots the twin does not occupy pass through.
++var cosmetic_block_source = null
+ 
+ const Contact := preload("res://player/body_contact.gd")
+ const Binding := preload("res://player/restraint.gd")
+@@ -124,6 +137,14 @@
+ 
+ # Slot identity stays fixed when another unit is removed. The belt owns the outer sites.
+ func equip_egg(site: StringName, alert_tier := -1, controlled := false) -> StringName:
++	# Target is the real body's first free egg slot. Only that slot decides
++	# whether the slot-level appearance shield intercepts this fitting.
++	var egg_target := &""
++	for point in Binding.EGG_SLOTS:
++		if not is_worn(point):
++			egg_target = point
++			break
++	if egg_target == &"" or _appearance_blocked([egg_target]): return &""
+ 	if not controlled and blocked_by_chastity(site): return &""
+ 	if covered_by_suit(site) or not Binding.EGG_SITES.has(site): return &""
+ 	for point: StringName in Binding.EGG_SLOTS:
+@@ -151,6 +172,7 @@
+ 		bead_pulses.emit(0, _pulse_damage(hook))
+ 
+ func equip_beads(level := 3, controlled := false, kind := Binding.Kind.BEADS) -> bool:
++	if _appearance_blocked([Binding.BEADS]): return false
+ 	if kind not in Binding.PULL_KINDS or (kind == Binding.Kind.ANAL_HOOK and not has_hook_anchor()): return false
+ 	if not controlled and blocked_by_chastity(Binding.BEADS): return false
+ 	if level not in Binding.BEAD_SIZES: return false
+@@ -193,6 +215,7 @@
+ 	return true
+ 
+ func equip_insert(alert_tier := -1, controlled := false) -> bool:
++	if _appearance_blocked([Binding.INSERT]): return false
+ 	if not controlled and blocked_by_chastity(Binding.INSERT): return false
+ 	if is_worn(Binding.INSERT) or covered_by_suit(Binding.INSERT): return false
+ 	var device := Binding.new(Binding.Kind.INSERT_WAND)
+@@ -200,6 +223,9 @@
+ 	return _commit_binding(Binding.INSERT,device)
+ 
+ func equip_wand(alert_tier := -1, level := 0, controlled := false) -> bool:
++	if _appearance_blocked([Binding.WAND]): return false
++	# equip_wand auto-wears a garter when the thigh root is empty.
++	if not is_worn(&"thigh_root") and _appearance_blocked([&"thigh_root"]): return false
+ 	if not controlled and blocked_by_chastity(Binding.WAND): return false
+ 	if is_worn(Binding.WAND) or covered_for_tools(&"thigh_root"): return false
+ 	var tier := _motor_tier(alert_tier)
+@@ -245,6 +271,7 @@
+ 	return &""
+ 
+ func wear_garter(alert_tier := -1) -> bool:
++	if _appearance_blocked([&"thigh_root"]): return false
+ 	if is_worn(&"thigh_root") or covered_for_tools(&"thigh_root"): return false
+ 	return _commit_binding(&"thigh_root", Binding.new(Binding.Kind.GARTER,clampi(_motor_tier(alert_tier)+1,2,4)))
+ 
+@@ -503,6 +530,47 @@
+ 	slot_names[&"armbinder"] = "双臂"
+ 	slot_names[Binding.SUIT_BACK] = "背部"
+ 
++func _appearance_blocked(slots: Array) -> bool:
++	if block_new_bindings:
++		return true
++	if cosmetic_block_source == null or not is_instance_valid(cosmetic_block_source):
++		return false
++	var w = cosmetic_block_source.get("_worn")
++	if not (w is Dictionary) or (w as Dictionary).is_empty():
++		return false
++	for s in slots:
++		if (w as Dictionary).has(StringName(s)):
++			return true
++	return false
++
++func _binding_touch_slots(slot: StringName, desired: int) -> Array:
++	# The real slots one fitting would write or clear. Used only for the
++	# pure-appearance shield; normal gameplay never calls this.
++	var out: Array = [slot]
++	var kind := desired as Binding.Kind
++	if kind == Binding.Kind.JACKET:
++		out.append_array(ARM_COVERAGE)
++		out.append_array(SHOULDERS)
++		out.append(Binding.JACKET_UPPER)
++		out.append(Binding.JACKET_WRIST)
++	elif kind in Binding.SLEEVES:
++		out.append(&"armbinder")
++		if kind in Binding.REINFORCED_SLEEVES:
++			out.append_array(BAND_SITES.keys())
++			out.append_array(SHOULDERS)
++	elif kind == Binding.Kind.HIGH_HEELS:
++		out.append_array([&"toes", &"sole"])
++	elif kind == Binding.Kind.MOUTH_PLUG:
++		out.append(Binding.PLUG_CORE)
++	elif kind in Binding.CROTCH_KINDS or kind == Binding.Kind.CHASTITY_BELT:
++		var gear = Binding.new(kind).gear
++		if gear:
++			out.append_array(gear.covered)
++	elif kind in Binding.RINGS and is_worn(&"nipples"):
++		# _install_binding promotes the existing ring to the outer site.
++		out.append(&"nipples_outer")
++	return out
++
+ func has_bindings() -> bool:
+ 	return not _worn.is_empty()
+ 
+@@ -784,6 +852,7 @@
+ 	return Binding.kind_for(slot, primary_family)
+ 
+ func allows_kind(kind: Binding.Kind) -> bool:
++	if free_kinds: return true
+ 	if Binding.K9_IDS.has(kind): return Terms.rank("k9_mode") > 0
+ 	if kind == Binding.Kind.PRAYER_BAG: return primary_family == Binding.Family.ROPE
+ 	# Both uniforms share the eye mask and standard sleeve assembly.
+@@ -1096,6 +1165,7 @@
+ 	_finish_durability_change()
+ 
+ func set_sample_worn(slot: StringName, worn: bool, kind := -1, dildo_gag := false, advanced := belt_preset.black) -> void:
++	if block_new_bindings: return
+ 	if not BuildMode.allows_tools(): return
+ 	if not worn and kind == Binding.Kind.JACKET and wearing_jacket() and not covered_by_suit(slot):
+ 		_erase_equipment(Binding.JACKET_UPPER)
+@@ -1145,6 +1215,7 @@
+ 	return false
+ 
+ func refit_upper_rope(fit: float, sample := false, wrist_fit := 0.0) -> bool:
++	if block_new_bindings: return false
+ 	if not can_refit_upper_rope(false, sample) or not is_finite(fit) or fit <= 0.0 or fit > Binding.MAX_TIGHTEN_RATIO:
+ 		return false
+ 	_fit_upper_rope(upper_rope, fit, false, wrist_fit)
+@@ -1155,6 +1226,10 @@
+ 	if front not in Upper.Front.values() or grade < 2 or grade > 4 or not is_finite(fit) or fit <= 0.0 or fit > Binding.MAX_TIGHTEN_RATIO:
+ 		return false
+ 	if not can_equip_upper_rope(back, sample, replace_wrist):
++		return false
++	# The fitting writes this exact piece set. Block only if the appearance twin
++	# occupies one of those slots; empty appearance slots let the rope through.
++	if _appearance_blocked(Upper.slots_for(back, is_worn(&"armbinder"))):
+ 		return false
+ 	# Replace the whole set before refreshing held items and emitting notices.
+ 	_erase_upper_rope()
+@@ -1170,7 +1245,9 @@
+ 	return slot != Upper.WRIST_SLOT or _wrist_accepts_rope()
+ 
+ func set_sample_upper_piece(slot: StringName, worn: bool) -> bool:
++	if block_new_bindings: return false
+ 	if not can_set_sample_upper_piece(slot, worn): return false
++	if worn and _appearance_blocked([slot]): return false
+ 	if not worn: return _remove_binding(slot)
+ 	return _commit_binding(slot, _upper_piece(upper_rope, 1.0))
+ 
+@@ -1209,7 +1286,7 @@
+ 				announce = false
+ 
+ func remove_upper_rope() -> bool:
+-	if is_worn(Binding.SUIT_FRONT) or is_worn(&"armbinder") or not BuildMode.allows_tools() or not upper_rope: return false
++	if is_worn(Binding.SUIT_FRONT) or is_worn(&"armbinder") or (not BuildMode.allows_tools() and not free_kinds) or not upper_rope: return false
+ 	_erase_upper_rope(true)
+ 	_refresh_equipment()
+ 	return true
+@@ -1221,6 +1298,9 @@
+ 	if slot in Binding.TAPE_SLOTS:
+ 		var tape_kind := default_kind(slot)
+ 		if kind not in [-1, tape_kind] or dildo_gag or not can_equip_tape(tape_kind): return
++		# TAPE_SEPARATE writes both hand sites; TAPE_TOGETHER writes the outer site.
++		var tape_targets: Array = (Binding.TAPE_HANDS.duplicate() as Array) if tape_kind == Binding.Kind.TAPE_SEPARATE else [Binding.TAPE_OUTER]
++		if _appearance_blocked(tape_targets): return
+ 		# Publish one equipment change after both hands have been wrapped.
+ 		var first := Binding.TAPE_HANDS[0] if tape_kind == Binding.Kind.TAPE_SEPARATE else Binding.TAPE_OUTER
+ 		var tape := Binding.new(tape_kind)
+@@ -1253,10 +1333,14 @@
+ 	if current and current.kind != Binding.Kind.GARTER and kind == -1 and fit <= 0.0:
+ 		return
+ 	var desired := default_kind(slot) if kind == -1 else kind as Binding.Kind
+-	if (not (controlled and slot==Binding.SUIT_FRONT and desired==Binding.Kind.LATEX_SUIT_II) and not sample_kinds(slot).has(desired)) or (dildo_gag and not Binding.TYPES[desired].has("dildo_name")):
++	if (not (controlled and slot==Binding.SUIT_FRONT and desired==Binding.Kind.LATEX_SUIT_II) and not free_kinds and not sample_kinds(slot).has(desired)) or (dildo_gag and not Binding.TYPES[desired].has("dildo_name")):
+ 		return
+ 	# Only a manual whitebox fitting may cross the run's material boundary.
+ 	if not allows_kind(desired) and not (sample and BuildMode.allows_tools()):
++		return
++	# Pure-appearance shield: check every real slot this fitting would write
++	# (and slots it would clear as part of the fitting set) before touching state.
++	if _appearance_blocked(_binding_touch_slots(slot, desired)):
+ 		return
+ 	if desired == Binding.Kind.JACKET and upper_rope: return
+ 	if slot == Binding.JACKET_WRIST and wearing_jacket() and desired != Binding.Kind.JACKET:
+@@ -1338,6 +1422,11 @@
+ 	return true
+ 
+ func _commit_binding(slot: StringName, item: Binding) -> bool:
++	# K9 issues paws, tails, masks and gags directly, bypassing equip_binding.
++	# RunState and inspection restore use _install_binding instead. The K9
++	# distributor also preflights the entire batch before stripping old gear.
++	if (Binding.K9_IDS.has(item.kind) or slot in [&"eyes", &"mouth"]) and _appearance_blocked([slot]):
++		return false
+ 	if not _wear_new(slot, item):
+ 		return false
+ 	# Controlled fittings publish the final locked assembly without exposing an empty slot.
+diff --git a/player/escape_progress.gd b/player/escape_progress.gd
+--- a/player/escape_progress.gd
++++ b/player/escape_progress.gd
+@@ -78,13 +78,60 @@
+ 
+ static var profile_prefix := _profile_prefix()
+ static var storage_path := profile_prefix + "escape_progress.cfg"
+-static var active_preset := false
+-
+-# The selection follows scene changes. Each open transaction keeps its own profile.
+-static func profile_path(path: String, use_preset := active_preset) -> String:
+-	return path.get_basename() + "_preset.cfg" if use_preset else path
+-
+-var preset := false
++const MAX_SLOT := 4
++static var active_slot: int = 0
++
++static func saves_root() -> String:
++	return profile_prefix.get_base_dir()
++
++static func slot_name(id: int) -> String:
++	if id == 0: return "个人档"
++	if id == 1: return "预设档"
++	return "槽位 %d" % id
++
++# A bool from old callers maps to 0/1. A transaction always keeps its own slot.
++static func profile_path(path: String, selected = active_slot) -> String:
++	var id: int = int(selected)
++	if id == 0: return path
++	if id == 1: return path.get_basename() + "_preset.cfg"
++	if id < 2 or id > MAX_SLOT: return ""
++	var folder: String = saves_root().path_join("slot%d" % id)
++	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))
++	return folder.path_join(path.get_file())
++
++static func slot_exists(id: int) -> bool:
++	if id == 0 or id == 1: return true
++	if id < 2 or id > MAX_SLOT: return false
++	var folder: String = saves_root().path_join("slot%d" % id)
++	return FileAccess.file_exists(folder.path_join(storage_path.get_file()))
++
++static func list_slots() -> Array[int]:
++	var ids: Array[int] = [0, 1]
++	for folder in DirAccess.get_directories_at(saves_root()):
++		if not folder.begins_with("slot") or folder.length() > 6: continue
++		var id: int = folder.substr(4).to_int()
++		if id >= 2 and id <= MAX_SLOT and folder == "slot%d" % id and slot_exists(id):
++			ids.append(id)
++	ids.sort()
++	return ids
++
++static func next_free_slot() -> int:
++	var root_dir: DirAccess = DirAccess.open(saves_root())
++	if not root_dir: return -1
++	for id in range(2, MAX_SLOT + 1):
++		var name: String = "slot%d" % id
++		if root_dir.file_exists(name): continue
++		if not root_dir.dir_exists(name): return id
++		if OS.has_feature("windows") and root_dir.is_link(name): continue
++		var folder: DirAccess = DirAccess.open(saves_root().path_join(name))
++		if folder:
++			folder.include_hidden = true
++			if folder.get_files().is_empty() and folder.get_directories().is_empty(): return id
++	return -1
++
++var slot: int
++var preset: bool:
++	get: return slot == 1
+ var credit := 0
+ var run_id := ""
+ var _awards := {}
+@@ -236,8 +283,8 @@
+ static func format_credit(amount: int) -> String:
+ 	return String.num(amount / 100.0, 2).trim_suffix(".0")
+ 
+-func _init(is_preset := active_preset) -> void:
+-	preset = is_preset
++func _init(selected = active_slot) -> void:
++	slot = int(selected)
+ 	var amount := _read()
+ 	readable = amount >= 0
+ 	if readable: credit = amount
+@@ -251,10 +298,10 @@
+ 
+ func _read() -> int:
+ 	var config := ConfigFile.new()
+-	var error := config.load(profile_path(storage_path,preset))
++	var error := config.load(profile_path(storage_path,slot))
+ 	if error == ERR_FILE_NOT_FOUND:
+ 		# Revision players could save a build or run before their first settlement.
+-		if preset or storage_path.get_file() == "v0.03_escape_progress.cfg": _starter()
++		if slot == 1 or storage_path.get_file() == "v0.03_escape_progress.cfg": _starter()
+ 		return credit
+ 	if error != OK: return -1
+ 	var awards = config.get_value("escape", "awards", {})
+@@ -446,7 +493,7 @@
+ 	return true
+ 
+ func _persist(next: Dictionary, totals: Dictionary, target: int, awards: Dictionary, history: Dictionary, records: Dictionary) -> bool:
+-	var disk = get_script().new(preset)
++	var disk = get_script().new(slot)
+ 	if not readable or not disk.readable or disk.credit != credit or disk.archive.revision != archive.revision: return false
+ 	next.revision += 1
+ 	var config := ConfigFile.new()
+@@ -456,7 +503,7 @@
+ 	config.set_value("escape","tape_awards",history)
+ 	config.set_value("escape","archive",next)
+ 	config.set_value("escape","settlements",records)
+-	var path := profile_path(storage_path,preset)
++	var path := profile_path(storage_path,slot)
+ 	var temp := path + ".%d.tmp" % OS.get_process_id()
+ 	if config.save(temp) != OK: return false
+ 	var written := ConfigFile.new()
+diff --git a/player/inventory.gd b/player/inventory.gd
+--- a/player/inventory.gd
++++ b/player/inventory.gd
+@@ -22,10 +22,12 @@
+ var hand_capacity := 2
+ var handle_slot := -1
+ var _contents: Array[Item] = []
+-const MAX_POCKETS := 3
++const MAX_POCKETS := 8
++# The original four pockets stay in the lower row; four new ones are shown above.
++const POCKET_TOP_START := Slot.FEET + 1 + 4
+ # Thigh indices stay fixed even when the active pocket row is shorter.
+ const THIGH_START := Slot.FEET + 1 + MAX_POCKETS
+-var pockets: Array[Item] = [null]
++var pockets: Array[Item] = [null, null, null, null, null, null, null, null]
+ var thighs: Array[Item] = [null, null]
+ var garter: Item
+ signal thigh_load_changed(count: int)
+@@ -33,6 +35,11 @@
+ 
+ static func pocket_capacity(magic: int) -> int:
+ 	return 1 + int(magic >= 5) + int(magic >= 10)
++
++# Modded in-run backpack: 8 slots unlock at magic proficiency 5 (all-or-nothing).
++# Keep pocket_capacity() above for the official out-of-run depot/packing capacity.
++static func backpack_capacity(_magic: int) -> int:
++	return MAX_POCKETS
+ 
+ static func is_thigh(slot: int) -> bool:
+ 	return slot == THIGH_START or slot == THIGH_START + 1
+diff --git a/player/player.gd b/player/player.gd
+--- a/player/player.gd
++++ b/player/player.gd
+@@ -346,7 +346,7 @@
+ var magic_proficiency: int:
+ 	get: return build.points.z + (3 if miracle_time > 0 else 0)
+ 	set(value):
+-		var count := Inventory.pocket_capacity(value)
++		var count := Inventory.backpack_capacity(value)
+ 		for i in range(count, inventory.pockets.size()):
+ 			if inventory.pockets[i]: return
+ 		build.points.z = clampi(value, 0, 10)
+@@ -368,6 +368,8 @@
+ @export_range(30.0, 720.0, 5.0, "suffix:°/s") var turn_speed_degrees := 330.0
+ @onready var marker: Footprint = $Marker
+ @onready var body: Body = $BodyParts
++var cosmetic_body: Body
++var cosmetic_ui: Node
+ @onready var escape := EscapeActions.new(self, body)
+ const Techniques := preload("res://player/techniques.gd")
+ @onready var techniques := Techniques.new(self)
+@@ -481,7 +483,7 @@
+ var posture_just_changed := false
+ 
+ func _enter_tree() -> void:
+-	inventory.pockets.resize(Inventory.pocket_capacity(magic_proficiency))
++	inventory.pockets.resize(Inventory.backpack_capacity(magic_proficiency))
+ 	if build.skills.has(&"firearms"):
+ 		debug_all_spells = false
+ 		build.trim_spells()
+@@ -536,6 +538,25 @@
+ 	if Terms.rank("k9_mode"): add_child(preload("res://mods/k9/ending.gd").new())
+ 	body.binding_notice.connect(_collar_notice)
+ 	_equipment_changed()
++	cosmetic_body = Body.new()
++	cosmetic_body.name = "CosmeticBody"
++	cosmetic_body.free_kinds = true
++	add_child(cosmetic_body)
++	cosmetic_body.primary_family = body.primary_family
++	cosmetic_ui = preload("res://factory/cosmetic_restraints.gd").new()
++	cosmetic_ui.name = "CosmeticRestraints"
++	add_child(cosmetic_ui)
++
++# The standing portrait renders this twin while any display-only restraint is shown.
++# Gameplay code keeps reading the real body, so these never reach a rule or a save.
++func view_body() -> Body:
++	# Mode 3 "真实附加拘束": the panel drives the real body, so keep the hidden
++	# cosmetic twin off-screen until the user switches back to an appearance mode.
++	if cosmetic_ui and cosmetic_ui.uses_real_body():
++		return body
++	if cosmetic_body and not cosmetic_body._worn.is_empty():
++		return cosmetic_body
++	return body
+ 
+ func _has_restraint_expression() -> bool:
+ 	return body.restraint_count > 0 or not body.active_gear.is_empty() or body.wearing_heels
+@@ -1120,7 +1141,7 @@
+ 	return move_thigh(slot,Inventory.Slot.LEFT_HAND) or move_thigh(slot,Inventory.Slot.RIGHT_HAND)
+ 
+ func can_access_pocket(reserved_mana := 0) -> bool:
+-	return mana >= POCKET_COST + reserved_mana and not locked and posture_target < 0 and transfer_destination < 0 and recovery_stage() >= Recovery.ACTION
++	return magic_proficiency >= 5 and mana >= POCKET_COST + reserved_mana and not locked and posture_target < 0 and transfer_destination < 0 and recovery_stage() >= Recovery.ACTION
+ 
+ func can_move_pocket(source: int, destination: int) -> bool:
+ 	var count := Inventory.Slot.size()
+diff --git a/player/talent_build.gd b/player/talent_build.gd
+--- a/player/talent_build.gd
++++ b/player/talent_build.gd
+@@ -86,7 +86,7 @@
+ const NOTES := [
+ 	"提高近战和挣扎伤害，加快体力恢复。",
+ 	"更早滑脱，换姿更快，更不容易摔倒。",
+-	"每点加 1 个法术栏，加快咏唱。空间背包初始 1 格。"
++	"每点加 1 个法术栏，加快咏唱。出发携带背包初始 1 格；法力达到 5 点后，局内空间背包扩为 8 格。"
+ ]
+ const TRAITS := ["独力起身", "强力挣脱", "巧手", "稳步", "空间背包与瞬发", "精通咏唱"]
+ const MANA_PER_TRAIT := 1.5
+@@ -95,8 +95,8 @@
+ 	"挣扎造成的伤害提高 50%。",
+ 	"撬锁工具的耐久上限 +1。仰躺时手能碰到脚掌和脚趾，日式后缚和后手观音缚除外。",
+ 	"基础移速 +20%。摔倒上限固定为 200，不受快感影响。仰躺时手还能碰到脚踝。",
+-	"空间背包 +1 格。每 5 秒回 %.1f 点魔力。魔法弹点按瞬发，长按蓄力。",
+-	"施法成功率 +30 个百分点，咏唱时间 −20%%。空间背包 +1 格，每 5 秒额外回 %.1f 点魔力。"
++	"出发携带背包 +1 格；局内空间背包扩为 8 格（上排新 4 格、下排原 4 格）。每 5 秒回 %.1f 点魔力。魔法弹点按瞬发，长按蓄力。",
++	"施法成功率 +30 个百分点，咏唱时间 −20%%。出发携带背包 +1 格，每 5 秒额外回 %.1f 点魔力。"
+ ]
+ var points := Vector3i.ZERO
+ var sensitivity: Dictionary[StringName, int] = {}
+@@ -181,14 +181,14 @@
+ 	elif spell in OPTIONS and spell not in loadout and used_slots() + spell.slot_cost <= spell_capacity():
+ 		loadout.append(spell)
+ 
+-func _init(preset := Progress.active_preset, draft_for: Progress = null) -> void:
++func _init(slot = Progress.active_slot, draft_for: Progress = null) -> void:
+ 	if draft_for:
+ 		progress = draft_for
+ 		return
+-	progress = Progress.new(preset)
++	progress = Progress.new(slot)
+ 	var cfg := ConfigFile.new()
+-	var status := cfg.load(Progress.profile_path(storage_path,preset))
+-	if preset and status == ERR_FILE_NOT_FOUND:
++	var status := cfg.load(Progress.profile_path(storage_path,progress.slot))
++	if progress.slot == 1 and status == ERR_FILE_NOT_FOUND:
+ 		points = Vector3i(10,9,10)
+ 		for site in SENSITIVE_SITES: adjust_sensitivity(site, mini(3,sensitivity_remaining()))
+ 		for id in [&"home",&"swift",&"power"]: set_skill(id,true)
+@@ -331,18 +331,18 @@
+ 		if not key is String: return null
+ 	for site in data.sensitivity:
+ 		if not SENSITIVE_SITES.has(site): return null
+-	var draft = get_script().new(progress.preset,progress)
++	var draft = get_script().new(progress.slot,progress)
+ 	draft._read_config(_config(data))
+ 	if draft.snapshot() != data: return null
+ 	return draft
+ 
+ func preset_path() -> String:
+-	return Progress.profile_path(storage_path,progress.preset).get_basename()+"_slots.cfg"
++	return Progress.profile_path(storage_path,progress.slot).get_basename()+"_slots.cfg"
+ 
+ func save() -> bool:
+ 	if not can_save(): return false
+ 	var cfg := _config(snapshot())
+-	if cfg.save(Progress.profile_path(storage_path,progress.preset)) != OK:
++	if cfg.save(Progress.profile_path(storage_path,progress.slot)) != OK:
+ 		push_warning("Could not save talent settings.")
+ 		return false
+ 	return true

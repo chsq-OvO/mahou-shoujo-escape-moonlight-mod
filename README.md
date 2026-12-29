@@ -1,68 +1,40 @@
-# 逃出地下工厂 0.04 改版（源码仓库）
+# 逃出地下工厂_改版_0.04
 
-《魔法少女又白给了 · 逃出地下工厂》0.04 的社区改版 mod 的**源码仓库**。
-本仓库只包含我们改动的代码（GDScript）、自测、构建脚本和文档；**不包含游戏素材、截图或官方二进制**。
+《魔法少女又白给了 · 逃出地下工厂》的非官方改版源码。工程以 [Nerou2 的官方 0.04](https://github.com/Nerou2/mahou-shoujo-escape-godot/tree/cf290934b2933574468485ffbbedd488642956ed) 为基线，沿用 0.03-fix4 改版的手机界面和工坊，现已合入存档管理与多槽位。版本仍为 **0.04**。仓库提供源码、自测、构建脚本、补丁和文档，运行时需自备官方底包。
 
-- 上游游戏工程：[Nerou2/mahou-shoujo-escape-godot](https://github.com/Nerou2/mahou-shoujo-escape-godot)
-- 改版所基于的上游版本：**tag `0.04`**（commit [`cf290934b2933574468485ffbbedd488642956ed`](https://github.com/Nerou2/mahou-shoujo-escape-godot/tree/cf290934b2933574468485ffbbedd488642956ed)）
-- 当前源码对应成品：2026-12-28 重打的「第三版 + 来源常量 + 抽奖币调整」（生产脚本 **18 个**，自测 **169 PASS / 0 FAIL**，PC + Android 共存包；成品哈希见下面「成品哈希」）
+- [存档导入导出与多槽位说明](docs/0.04_存档导入导出与多槽位说明.md) 介绍如何换设备、恢复个人档和安全清理槽位。
+- [完整改动说明](docs/0.04_完整改动说明.md) 汇总相对官方版的功能、24 个脚本的分工与移植来源。
+- [补丁清单与验证方法](patches/README.md) 提供逐文件行数、应用命令和逐字节比较步骤。
 
-> 非官方改版，与 Nerou2 无关。依据 [GNU GPL v3](LICENSE)（`GPL-3.0-only`）发布，详见下面「许可」。
+## 存档管理
 
-## 改版内容
+标题页点击顶部档案名切换槽位，菜单项显示等级和当前标记。点击「菜单」→「存档管理」，可用系统文件选择器或 FileDialog 导出、导入 ZIP。每次只转移一个槽位的局外养成文件。**ZIP 不包含正在进行的对局。**
 
-在官方 0.04 的基础上：
+| 槽位 | 导出 | 导入覆盖 | 删除 | 内部备份 |
+|---|---|---|---|---|
+| 个人档（0） | 可 | 可 | 不可 | 覆盖前只保留上一版 |
+| 预设档（1） | 可 | 不可 | 不可 | 无，可正常游玩 |
+| 槽位 2–4 | 可 | 可 | 永久删除 | 覆盖、删除均无备份 |
 
-- **F8 控制台（面板标题「✦ 月光工坊」；暂停菜单「初版小人」下方也有入口）**，两个页签：
-  - **修改器（第一页，31 项 + 3 张本地附加卡）**：31 项 = 无限体力、无限魔力、储存回满、属性拉满、移动加速×2.5、隐身、巡逻暂停、法术无冷却、快感清零、不会摔倒、拘束自动脱落、强制取下拘束、警戒清零锁定、敌人失能、秒开所有门柜、补门禁卡、解除押送、传送出口、传送箱柜、一秒脱缚（极低耐久）、立即力竭、快感拉满、立刻摔倒、警戒拉满、全图警报、强制收押、引来拘束盒、加固全身拘束、拘束全部上锁、锁住行动、耐久拉满；附加卡 = 淫纹状态、抽奖币（每次点击 +100，可清空归零；同时写关卡内存档 `player.build.progress` 与对应个人/预设档的存档文件，避免撤离结算时被内存旧值覆盖）、无限火力。只改真实身体，开关可还原；「巡逻暂停」同时停住 0.04 的就地检查驱动（`PatrolEncounter`），「一秒脱缚」把耐久降到极低正值（0.01，K9 Plus 保留 1 点下限）。
-  - **拘束工坊（第二页）**：32 个逻辑行（K9 开启后再 +3 行 = 35），五类筛选（全部 / 头颈与躯干 / 双臂与手部 / 下身与足部 / 特殊与跳蛋），可检索、逐槽穿戴/换上/取下；保留「预设全套」「刷新」「解除当前层（保留腿环）」「全部脱下」和 3 个自存预设。作用层可切换：**真实生效**（直接写真实身体、随存档）与**纯外观·按槽拦截**（只写外观 twin；真实身体碰到外观已占槽时整次拦截、空槽放行；读档/内部还原不走门禁）。「解除当前层」保留腿环及腿环两格储物。
-- **K9 接入拘束工坊**：前爪套/后爪套（轻型、标准、Plus 三档）、尾巴（2/3/4 级）；只在标题页「社区模组 → K9 收押」开关开启时显示（`Options.k9_enabled`），未开启时隐藏/不计入/不可穿/不进预设；冲突按官方 `mods/k9/actions.gd` 规则预检，失败不会先清掉旧装备；尾巴占一个跳蛋槽（跳蛋容量 3→2），跳蛋清空不碰尾巴；预设/状态与清除语义已适配。K9 纯外观盾下的配发由 `body_parts.gd` 兜底 + `mods/k9/distribution.gd` 整批预检（本轮新增的脚本）。
-- **触屏/手机版式**（来自 0.03-fix4 手机 UI 版）：暂停菜单入口、底部装备栏、8 格背包、腿环两格储物右上布局与装备栏避让、右侧立绘放大/看背面/按当前显示身体绘制。
-- **自动对准**（只转人物朝向，弹体不追踪）：魔法弹蓄力全程自动面向最近可见敌人；「时代变了的枪」开火帧转向最近的可见敌人（狙击枪激光预览同向，步枪原有散布保留）；戴眼罩、被拘束臂控制时不自动索敌；无可见敌人时维持原玩法。
-- **去掉郊狼入口**：标题页、暂停菜单的「郊狼」配对按钮已删（底层 DeviceLink 自动加载未改，不点配对时保持空闲）；删除独立纯外观版（标准版内的真实/纯外观作用层切换保留）。
-- **保留官方 0.04 内容**：社区模组（屏幕水痕、K9 收押）、环境借力、足部携带、湿绳、恢复阶段、Talent 预设、存档校验等；0.03-fix4 的旧存档可读。
-- **代码构成**：改动了 18 个脚本 —— **15 个官方派生**（14 个沿用 0.03-fix4 改版的派生脚本 + 新增的 `mods/k9/distribution.gd`）+ **3 个自研**（`factory/cosmetic_restraints.gd`、`factory/moonlight_console/trainer.gd`、`factory/moonlight_console/console_util.gd`）。
+共 5 个档案位置。导入默认新建，优先使用 2–4 中最小的空闲编号。满槽后禁用新建，可选择覆盖，或取消后先导出并删除不需要的编号档。旧版超出范围的目录保留在原处。预设档不出现在覆盖或删除列表。
 
-完整技术记录见 [`docs/`](docs/)：
+个人档上一版保存在 `user://save_backups/personal_previous/`。在「管理槽位…」旁点「恢复个人档上一版本…」。恢复会覆盖当前个人档，备份本身不变。**恢复、覆盖和删除前请先导出。** 永久删除还会移除归属明确的局内存档及其 `.bak` 文件。删除当前槽位后切回个人档。
 
-| 文档 | 内容 |
-|---|---|
-| `docs/0.04更新内容与影响评估-20261227.md` | 官方 0.04 更新点与对改版的移植影响评估 |
-| `docs/0.04移植构建记录-20261227.md` | 合并方式、冲突处理、编译/打包/验证结果与成品哈希（第二/三版） |
-| `docs/0.04移植独立复核-Codex-20261227.md` | 独立只读复核报告（5 条问题） |
-| `docs/0.04修复验收记录-20261227.md` | 复核修复与腿环白名单的验收（第二版） |
-| `docs/0.04_K9接入工坊验收记录-20261227.md` | K9 接入工坊与社区模组开关门控的验收（第三版） |
-| `docs/0.04_来源提示重打记录-20261228.md` | 来源常量 + 首次重打记录（历史） |
-| `docs/0.04_抽奖币调整记录-20261228.md` | 抽奖币卡片改为每次 +100 / 可清空后的重打与验证（当前成品） |
+## 其他改动
 
-## 如何审核改动（给原作者 / 审核者）
+- 在对局中按 F8 或点暂停菜单的「✦ 月光工坊（F8）」打开控制台。修改器提供 31 项功能及淫纹状态、抽奖币、无限火力三张附加卡。抽奖币支持每次 +100 或清空，内存和所属槽位的文件同步更新。
+- 拘束工坊有 32 个基础行，开启 K9 收押后增至 35 行。支持真实生效、纯外观按槽拦截、搜索、批量操作和三个自存预设。K9 配发先检查冲突。
+- 支持触屏布局、立绘放大和转向、局内八格背包、腿环两格储物以及魔法弹和枪械自动对准。移除标题和暂停菜单的郊狼配对入口。保留官方 0.04 社区模组及其他游戏系统。
 
-本仓库不含游戏本体；审核只需要比较 `new_mod/` 与上游 tag `0.04` 的同路径文件。
+## 审核与来源
 
-1. **直接读补丁** — [`patches/`](patches/) 是从上游 `0.04`（`cf290934…`）到本仓库 `new_mod/` 的 unified diff，分三个文件：
-   - [`patches/canonical-13.patch`](patches/canonical-13.patch)：13 个直接基于上游**同路径源码**合并的文件，可逐行读；
-   - [`patches/gdre-based-2.patch`](patches/gdre-based-2.patch)：`factory/factory.gd`、`factory/title_screen.gd`，基于 GDRE 反编译稿合并，diff 含反编译写法噪声（大量语义相同的写法差异），请看行为；
-   - [`patches/new-files-3.patch`](patches/new-files-3.patch)：3 个新增文件（`factory/cosmetic_restraints.gd`、`factory/moonlight_console/trainer.gd`、`factory/moonlight_console/console_util.gd`）。
+`new_mod/` 保持游戏内相对路径，可按路径覆盖上游 0.04 源码树。也可在 LF 化的上游副本依次应用 [20 个官方文件修改](patches/changed-official-20.patch) 和 [4 个新增文件](patches/new-files-4.patch)。两种方式应得到逐字节一致的 24 个脚本。`factory/save_transfer_test.gd` 是正式存档管理面板，保留验收时使用的资源名。
 
-   三个补丁全部应用到上游 `0.04` 后，18 个文件与本仓库 `new_mod/` 逐字节一致（已用 `git apply` + `cmp` 验证）。行尾：上游 0.04 的 `.gd` 是 CRLF，本仓库用 `.gitattributes` 固定 LF；补丁按 LF 生成，CRLF 工作区可加 `--ignore-whitespace` 应用。逐文件改动要点、功能→文件对照、应用/验证命令见 [`patches/README.md`](patches/README.md)。
-2. **不用补丁** — `new_mod/` 的 18 个文件保持游戏内相对路径，按路径覆盖到上游 0.04 源码树，得到的就是本改版的完整源码。
-3. **测试与记录** — `selftest/tests.gd` 是 169 项自测（用 `src/make_selftest.py` 并进 `cosmetic_restraints.gd` 后编译运行，见下面「自测」）；`docs/` 是移植、复核与验收记录；[`NOTICE.md`](NOTICE.md) 是来源声明（修改器页移植自巧琳 `gfactory_online04`、拘束工坊只借 UI / 内容重做、月光工坊为命名 / UI 风格 / 部分素材来源）。
+正式名称为「逃出地下工厂_改版_0.04」。Android 共存包使用 `org.mahou.escape.modpack` 和「地下工厂改版」。覆盖安装须沿用相同签名。`factory/cosmetic_restraints.gd` 顶部的 `SOURCE_REPOSITORY` 指向本仓库，供离线核对来源，不触发联网。随包 `SOURCE.txt` 可用于核对具体发布版本。[历史开发记录](docs/) 中的编译数量、自测结果及成品信息仅对应各自记录的版本。
 
 ## 分发说明（先看这条）
 
 **本仓库只发布改动内容（源码、脚本、文档），不发布游戏本体，也不发布改版成品 exe / APK。** 改版的 exe / APK 内打包了官方游戏素材（立绘、音频、字体、文本等），而这些素材**不在 GPL 范围内、上游也不另行授予再分发许可**（见上游 [ASSET_RIGHTS.md](https://github.com/Nerou2/mahou-shoujo-escape-godot/blob/0.04/ASSET_RIGHTS.md)）。想运行改版，请先从[上游 Releases](https://github.com/Nerou2/mahou-shoujo-escape-godot/releases) 获取正版 0.04，再按本文「从源码构建」用官方底包 + 本仓库的源码/脚本自行构建。
-
-### 成品哈希（对应本仓库源码；成品本身不在本仓库）
-
-| 成品（QQ 群发出的改版包 `逃出地下工厂_改版_0.04.zip` 内，仅作对照） | 大小 | SHA-256 |
-|---|---|---|
-| `逃出地下工厂_改版_0.04.exe` | 389,404,944 B | `d23a44e1c7a4c9927613dfd457443eefc8418239d4af398cc24462ae7428ec41` |
-| `逃出地下工厂_改版_0.04_Android_共存包.apk` | 313,343,525 B | `96d8abf521dd67831308cf0f440a09ff7300f7d6524c85050f9cbb8d866d0f60` |
-
-- 发布包内另有 `改动记录.txt`（相对官方 0.04 的功能改动、18 个文件逐文件改动、版本记录、验证）与 `SOURCE.txt`。发布包名字不带「月光工坊 / 手机UI版」后缀，避免被误认为月光工坊发布的包；游戏内 F8 面板标题仍叫「✦ 月光工坊」（已在 NOTICE 署名）。
-- 由 `new_mod/` 编译、打进官方 0.04 底包得到；过程与验证见 [`docs/0.04_抽奖币调整记录-20261228.md`](docs/0.04_抽奖币调整记录-20261228.md)（前一次重打见 [`docs/0.04_来源提示重打记录-20261228.md`](docs/0.04_来源提示重打记录-20261228.md)）。
-- **改版包根目录的 `SOURCE.txt`** 写有本仓库地址、对应提交、审核入口与许可说明（给原作者 / 审核者看，游戏界面不显示）。
-- 源码里另有来源常量 `SOURCE_REPOSITORY`（`new_mod/factory/cosmetic_restraints.gd` 顶部，不在界面显示、不联网、不影响玩法）：APK 的 `assets/factory/cosmetic_restraints.gdc` 解压后可直接搜到仓库 URL；PC exe 用 GDRE 反编译也能看到 `SOURCE_REPOSITORY` 与 `source_repository()`。
 
 ## 许可（重要）
 
@@ -72,103 +44,90 @@
   - 因此本仓库**不包含**任何美术/音频/字体/素材文件、游戏截图或官方 exe/apk；要运行改版请自行从上游 Releases 获取 0.04 正版。
 - 第三方代码与素材保留其原有版权和许可；见 [`NOTICE.md`](NOTICE.md)。
 
-## 仓库结构
-
-```
-new_mod/                 改版的 18 个 GDScript（保持游戏内相对路径；覆盖到上游 0.04 源码树同名位置即可）
-  factory/...  player/...  mods/k9/distribution.gd
-patches/                 对上游 0.04 的 unified diff（canonical-13 / gdre-based-2 / new-files-3）与审核说明
-selftest/tests.gd        自测（169 项）；title_screen_selftest.gd 为测试专用自动读档入口
-src/make_selftest.py     生成 selftest 脚本（host + tests）
-build_pc.sh              用 GDRE 把编译后的 gdc 打进官方 0.04 PC exe
-gdc_to_android.js        把 GDRE 压缩字节码转成 Android 未压缩 GDSC
-build_apk.py             替换官方 0.04 APK 中的 18 个 gdc + 3 个 remap，生成共存包
-sign_apk.sh              zipalign + apksigner（口令改由环境变量提供，仓库不含密钥）
-verify_apks.py           静态逐项校验（GDC 逐字节、未改文件一致、manifest/arsc、签名）
-docs/                    开发与验收记录
-LICENSE / NOTICE.md      许可与来源声明
-```
-
-`new_mod/` 也可以整体视为一个 patch set：把里面 18 个文件按相对路径覆盖到上游 `0.04` 源码树上，就是完整的改版源码（上游 0.04 代码 + 我们的改动）。现成的 unified diff 见 [`patches/`](patches/)。
-
 ## 从源码构建
 
-> 构建/验证是在 Windows 11、Git Bash、Python 3.13、Node.js 24、GDRE Tools v2.7.4（Godot 4.7.2；bytecode 4.5.0-stable）下做的。没有在其它环境验证过。
+下列命令用于 Windows 11 的 Git Bash，按顺序在同一个会话执行。工具环境为 Python 3.13、Node.js 24（支持 Zstandard）、GDRE Tools v2.7.4（Godot 4.7.2，字节码 4.5.0-stable）、JDK 17 和 Android build-tools。将仓库目录命名为 `_update_0.04`，在该目录中打开 Git Bash。
 
-需要的**外部输入**（不随仓库提供）：
-
-1. 官方 **0.04 Windows 版 exe** 与 **0.04 Android APK**（从[上游 Releases](https://github.com/Nerou2/mahou-shoujo-escape-godot/releases) 下载，或官方发布页）。`build_pc.sh` / `build_apk.py` 会校验底包并只替换我们编译出的脚本。
-2. [GDRE Tools](https://github.com/bruvzg/gdsdecomp)（`gdre_tools.exe`，用来编译 `.gd` 为 `.gdc` 并 patch 官方 exe 的 PCK；我们用的是 v2.7.4）。
-3. Android 工具：JDK 17、Android build-tools 的 `apksigner.jar` / `zipalign.exe`，以及**你自己的**签名 keystore（仓库不含我们的密钥）。
-4. 自测需要一个隔离的 `APPDATA` 目录（里面可以放一份旧版存档副本）；不要指向真实存档目录。
-
-### 目录布局约定
-
-脚本里的相对路径沿用我们的工作目录，把仓库 clone 成 `_update_0.04/` 即可：
-
-```
+```text
 <工程根>/
-  _update_0.04/                 <- 本仓库
-    new_mod/  build_pc.sh  ...
-    official_pc/逃出地下工厂.exe          （官方 0.04 PC exe，自备）
-    official_downloads/MahouEscape-0.04-Android.apk  （官方 0.04 APK，自备）
-  game_probe/gdre/gdre_tools.exe         （GDRE Tools）
-  game_probe/fakeappdata/                （空目录，作为 GDRE 的 APPDATA）
-  apk/tools/...  apk/keystore/<你的>.jks （Android 工具与你的签名密钥）
+  _update_0.04/
+    new_mod/  selftest/  src/  patches/  docs/
+    official_pc/逃出地下工厂.exe
+    official_downloads/MahouEscape-0.04-Android.apk
+  game_probe/gdre/gdre_tools.exe
+  apk/tools/                     Android 工具，可由环境变量指定
 ```
 
-### 1) 编译 18 个脚本（GDRE）
+### 1. 编译 24 个生产脚本并生成 4 个 remap
+
+先将环境变量 `PYTHON` 设为 Python 3 解释器的绝对路径。下列命令使用独立的编译目录和日志目录。若已有旧构建，请先移走旧 GDC，避免将旧字节码误作本次产物。`patches/README.md` 列出完整清单。
 
 ```bash
-cd _update_0.04
+set -euo pipefail
+: "${PYTHON:?请设置 Python 可执行文件的绝对路径}"
+mkdir -p compiled logs outputs ../game_probe/fakeappdata
 export APPDATA="$(cygpath -w "$PWD/../game_probe/fakeappdata")"
 GDRE="$PWD/../game_probe/gdre/gdre_tools.exe"
-: > compile.log
-for f in $(find new_mod -type f -name '*.gd' | sort); do
-  "$GDRE" --headless --compile="$(cygpath -m "$PWD/$f")" --bytecode=4.5.0-stable --output="$(cygpath -m "$PWD/compiled")" >> compile.log 2>&1
+compile_gd() {
+  "$GDRE" --headless --compile="$(cygpath -m "$PWD/$1")" \
+    --bytecode=4.5.0-stable --output="$(cygpath -m "$PWD/$2")"
+}
+mapfile -t scripts < <(find new_mod -type f -name '*.gd' | sort)
+test "${#scripts[@]}" -eq 24
+: > logs/compile.log
+for f in "${scripts[@]}"; do
+  compile_gd "$f" compiled >> logs/compile.log 2>&1
+  test -s "compiled/$(basename "$f" .gd).gdc"
 done
-grep -aE "COMPILATION ERROR|Parse Error|Compilation complete" compile.log | sort | uniq -c   # 期望 18 个 Compilation complete
+test "$(grep -ao 'Compilation complete' logs/compile.log | wc -l)" -eq 24
+for rel in factory/cosmetic_restraints factory/moonlight_console/trainer \
+           factory/moonlight_console/console_util factory/save_transfer_test; do
+  printf '[remap]\n\npath="res://%s.gdc"\n' "$rel" > "compiled/${rel##*/}.gd.remap"
+done
 ```
 
-### 2) PC 版
+### 2. Android 共存包
 
-```bash
-bash build_pc.sh compiled "outputs/逃出地下工厂_改版_0.04.exe"
-```
-
-`build_pc.sh` 会调用 GDRE 以官方 exe 为底包、替换 18 个 gdc 与 3 个 remap 后输出新 exe（不重新分发官方底包）。
-
-### 3) Android 共存包
+仓库版 `sign_apk.sh` 从环境变量读取 `MAHOU_KEYSTORE` 和 `MAHOU_KEYSTORE_PASS`，可通过 `MAHOU_KEY_ALIAS`、`APK_TOOLS_ROOT`、`JAVA`、`ANDROID_BT` 配置别名和工具。请在本机私下设置凭据，仓库不提供密钥。使用自己的签名无法直接覆盖签名不同的已安装包。
 
 ```bash
 node gdc_to_android.js compiled compiled_android
-cp -f compiled/*.remap compiled_android/
-py -3 -X utf8 build_apk.py coexist      # 输出 apk_out/unsigned-coexist.apk（替换 18 gdc + 3 remap，索引 4519 -> 4525）
-MAHOU_KEYSTORE="/path/to/your.jks" MAHOU_KEYSTORE_PASS="..." MAHOU_KEY_ALIAS="youralias" bash sign_apk.sh
-py -3 -X utf8 verify_apks.py
+cp -f compiled/*.gd.remap compiled_android/
+"$PYTHON" -B -X utf8 build_apk.py coexist
+bash sign_apk.sh
+"$PYTHON" -B -X utf8 verify_apks.py
 ```
 
-`build_apk.py` / `verify_apks.py` 里写死了官方 0.04 底包的 SHA-256、大小、索引条数（4519 → 4525）等校验值；换底包版本需要相应调整。`sign_apk.sh` 需要环境变量 `MAHOU_KEYSTORE`、`MAHOU_KEYSTORE_PASS`，可选 `MAHOU_KEY_ALIAS`、`APK_TOOLS_ROOT`、`JAVA`——**我们的签名 keystore 及其口令不在仓库里**；要分发自己的构建，请用你自己的密钥（已有安装升级需沿用同一签名）。
+转换器会重建 `compiled_android/`，因此 remap 要在转换后复制。构建以官方 4519 项 sparse 索引为基准，替换 20 个 GDC，新增 4 个 GDC 和 4 个 remap，合计 **4527 项**。`apk_out/unsigned-coexist.apk` 和 `apk_out/final-coexist.apk` 均须通过 CRC、文件集合、索引、24 个字节码文件、4 个 remap、官方未改条目、包名和标签核对。签名验证另见 `sign_apk.sh` 的 apksigner 输出。
 
-### 4) 自测（可选）
+### 3. PC 正式版
 
 ```bash
-py -3 -X utf8 src/make_selftest.py            # 生成 selftest/cosmetic_restraints_selftest.gd
-# 用 GDRE 编译 selftest/cosmetic_restraints_selftest.gd 与 selftest/title_screen_selftest.gd 到 selftest/compiled/
-# cp -a compiled compiled_selftest；用 selftest/compiled/title_screen_selftest.gdc 覆盖 compiled_selftest/title_screen.gdc
-# bash build_pc.sh compiled_selftest outputs/selftest_auto_0.04.exe selftest <selftest gdc 路径>
-# APPDATA=<隔离目录> MOONLIGHT_SELFTEST=1 outputs/selftest_auto_0.04.exe --headless --quit-after 3600
+bash build_pc.sh compiled "outputs/逃出地下工厂_改版_0.04.exe"
+cp logs/patch_pc.log logs/patch_pc_production.log
 ```
 
-期望 `[MSTEST] SUMMARY pass=169 fail=0`。详细命令与日志名见 `docs/`。
+脚本把 24 个 GDC 和 4 个 remap 写入官方 PC 程序的 PCK。每次调用都会覆盖 `logs/patch_pc.log`，请将生产和自测日志分开保留。
 
-> 说明：`selftest/title_screen_selftest.gd` 是**测试专用**的入口（带 `MOONLIGHT_SELFTEST` 自动读档钩子），**不要**把它当生产脚本使用；生产源码在 `new_mod/`，不含该钩子。
+### 4. 隔离自测
 
-## 已验证 / 未验证
+`src/make_selftest.py` 将 `selftest/tests.gd` 附到工坊宿主。测试标题页保留正式版档案菜单，在设置 `MOONLIGHT_SELFTEST` 时自动读取第 1 个局内存档。请提前在隔离目录 `selftest_appdata/` 中准备可读的局内存档副本及对应养成档。测试程序所在目录也可能优先使用便携 `Saves/`，请确保该目录没有真实存档。抽奖币检查会写入当前对局所属档案。
 
-已验证（对生成官方底包补丁后的成品）：GDRE 编译 18/18；自测 169 PASS / 0 FAIL（隔离存档、真实对局场景 headless）；PC headless 冒烟；PC 窗口冒烟（标题页、读档、F8 控制台、拘束工坊、K9 开关与尾巴实际穿戴）；Android 静态校验（GDC 逐字节一致、未改文件一致、索引、签名）。
+```bash
+"$PYTHON" -B -X utf8 src/make_selftest.py
+mkdir -p selftest/compiled compiled_selftest
+compile_gd selftest/cosmetic_restraints_selftest.gd selftest/compiled
+compile_gd selftest/title_screen_selftest.gd selftest/compiled
+cp -f compiled/*.gdc compiled/*.gd.remap compiled_selftest/
+cp -f selftest/compiled/title_screen_selftest.gdc compiled_selftest/title_screen.gdc
+bash build_pc.sh compiled_selftest outputs/selftest_auto_0.04.exe selftest \
+  "$(cygpath -m "$PWD/selftest/compiled/cosmetic_restraints_selftest.gdc")"
+APPDATA="$(cygpath -w "$PWD/selftest_appdata")" MOONLIGHT_SELFTEST=1 \
+  ./outputs/selftest_auto_0.04.exe --headless --quit-after 3600 > logs/selftest_0.04_auto.log 2>&1
+grep -aF '[MSTEST] SUMMARY pass=169 fail=0' logs/selftest_0.04_auto.log
+```
 
-未验证：Android 真机/模拟器；K9 前爪/后爪在窗口里逐个点按；K9 收押条例下的完整官方流程；0.04 全部新系统的逐项实机回归；非 Windows 环境构建。详见 `docs/` 各记录的「未覆盖」章节。
+**验收目标为 169 项通过、0 项失败**，同时检查日志中无 `SCRIPT ERROR` 或 `Invalid call`。抽奖币路径、读取和还原均按 `_live_slot()` 获取的槽位进行。自测入口仅用于测试程序。正式程序还需单独冒烟检查标题页切档、存档管理、读档、F8、K9 与触屏入口。Android 系统文件选择器、授权及 ZIP 读回需要在设备上确认。
 
 ## 致谢与来源
 
