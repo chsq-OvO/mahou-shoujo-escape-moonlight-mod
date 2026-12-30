@@ -4325,10 +4325,19 @@ index dae878a..afda4d4 100644
  		return false
  	# Controlled fittings publish the final locked assembly without exposing an empty slot.
 diff --git a/player/escape_progress.gd b/player/escape_progress.gd
-index e8ac7c9..8737cc5 100644
+index e8ac7c9..c4ef2be 100644
 --- a/player/escape_progress.gd
 +++ b/player/escape_progress.gd
-@@ -78,13 +78,60 @@ static func _profile_prefix() -> String:
+@@ -16,6 +16,8 @@ const ESCAPE_XP := 1
+ const IRON_COINS := 10
+ # Store hundredths, so even a single low-tier file keeps its full alert bonus.
+ const PER_LEVEL := 1000
++# The preset profile starts at this many levels before it is first saved.
++const STARTER_LEVELS := 17
+ # Count only permanent purchases. Exchanged points can be refunded.
+ const MAX_LEVEL := 1 + MAXIMUM - INITIAL
+ const LIMIT := (MAX_LEVEL - 1) * PER_LEVEL
+@@ -78,13 +80,60 @@ static func _profile_prefix() -> String:
  
  static var profile_prefix := _profile_prefix()
  static var storage_path := profile_prefix + "escape_progress.cfg"
@@ -4395,7 +4404,7 @@ index e8ac7c9..8737cc5 100644
  var credit := 0
  var run_id := ""
  var _awards := {}
-@@ -236,8 +283,8 @@ static func xp_label(amount: int) -> String:
+@@ -236,8 +285,8 @@ static func xp_label(amount: int) -> String:
  static func format_credit(amount: int) -> String:
  	return String.num(amount / 100.0, 2).trim_suffix(".0")
  
@@ -4406,10 +4415,13 @@ index e8ac7c9..8737cc5 100644
  	var amount := _read()
  	readable = amount >= 0
  	if readable: credit = amount
-@@ -249,30 +296,115 @@ func _starter() -> void:
+@@ -247,32 +296,117 @@ func _starter() -> void:
+ 	for id in Skills.UNCOMMON: tapes[id] = Skills.thresholds(id)[0]
+ 	archive.vouchers = 3
  	archive.coins = 80
- 	credit = 17 * PER_LEVEL
- 
+-	credit = 17 * PER_LEVEL
++	credit = STARTER_LEVELS * PER_LEVEL
++
 +# ---- Cross-revision compatibility -------------------------------------------
 +# Items and skills added by other revisions stay in their original archive
 +# fields so returning to that revision still finds them. This revision only
@@ -4502,7 +4514,7 @@ index e8ac7c9..8737cc5 100644
 +			if (id is StringName or id is String) and tapes[id] is int and not Skills.NAMES.has(StringName(String(id))):
 +				report.tapes[String(id)] = tapes[id]
 +	return report
-+
+ 
  func _read() -> int:
  	var config := ConfigFile.new()
 -	var error := config.load(profile_path(storage_path,preset))
@@ -4533,7 +4545,7 @@ index e8ac7c9..8737cc5 100644
  	archive = stored
  	tapes = totals
  	_tape_awards = history
-@@ -428,6 +560,7 @@ func withdraw(keys: Array, magic: int) -> bool:
+@@ -428,6 +562,7 @@ func withdraw(keys: Array, magic: int) -> bool:
  	if keys.is_empty() or keys.size() > Inventory.pocket_capacity(magic): return false
  	var next := archive.duplicate(true)
  	for key in keys:
@@ -4541,7 +4553,7 @@ index e8ac7c9..8737cc5 100644
  		if keys.count(key) > Pool.pack_limit(archive.stock,key): return false
  		next.stock[key] -= 1
  		if next.stock[key] == 0: next.stock.erase(key)
-@@ -446,7 +579,7 @@ func _commit(next: Dictionary, totals: Dictionary, target := credit, awards := _
+@@ -446,7 +581,7 @@ func _commit(next: Dictionary, totals: Dictionary, target := credit, awards := _
  	return true
  
  func _persist(next: Dictionary, totals: Dictionary, target: int, awards: Dictionary, history: Dictionary, records: Dictionary) -> bool:
@@ -4550,7 +4562,7 @@ index e8ac7c9..8737cc5 100644
  	if not readable or not disk.readable or disk.credit != credit or disk.archive.revision != archive.revision: return false
  	next.revision += 1
  	var config := ConfigFile.new()
-@@ -456,7 +589,7 @@ func _persist(next: Dictionary, totals: Dictionary, target: int, awards: Diction
+@@ -456,7 +591,7 @@ func _persist(next: Dictionary, totals: Dictionary, target: int, awards: Diction
  	config.set_value("escape","tape_awards",history)
  	config.set_value("escape","archive",next)
  	config.set_value("escape","settlements",records)

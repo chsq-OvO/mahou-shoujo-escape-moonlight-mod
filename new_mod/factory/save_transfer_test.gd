@@ -120,7 +120,13 @@ static func slot_caption(prefix: String, id: int) -> String:
 	if id < 0 or id > MAX_SLOT: return caption
 	var path: String = slot_files(prefix, id)[0]
 	var cfg := ConfigFile.new()
-	if not FileAccess.file_exists(path) or cfg.load(path) != OK:
+	if not FileAccess.file_exists(path):
+		# The preset profile is playable before its first save; its initial
+		# level comes from the starter profile instead of an empty caption.
+		if id == 1:
+			return "%s · Lv.%d（初始）" % [caption, Profile.level_at(Profile.STARTER_LEVELS * Profile.PER_LEVEL)]
+		return caption + " · 空"
+	if cfg.load(path) != OK:
 		return caption + " · 空"
 	var credit = cfg.get_value("escape", "credit", 0) if cfg.has_section_key("escape", "credit") else null
 	if not credit is int: return caption + " · 空"
@@ -1241,7 +1247,10 @@ func _press(number: int) -> void:
 		return
 	var saving: bool = number == 2 or number == 4
 	if saving and not _has_files(slot_picker.get_selected_id()):
-		_fail("所选槽位为空，请先在游戏中保存养成进度")
+		if slot_picker.get_selected_id() == 1:
+			_fail("预设档为初始状态（尚未保存），请先在预设档下保存一次养成进度再导出")
+		else:
+			_fail("所选槽位为空，请先在游戏中保存养成进度")
 		return
 	_busy(number)
 	var caption := "导出存档包" if saving else "选择要导入的存档包"

@@ -66,7 +66,7 @@ printf '逐字节一致 %s/25\n' "$count"
 | `factory/title_screen.gd` | 799 | 837 | +460 | −422 |
 | `mods/k9/distribution.gd` | 141 | 248 | +124 | −17 |
 | `player/body_parts.gd` | 1903 | 1992 | +91 | −2 |
-| `player/escape_progress.gd` | 469 | 602 | +154 | −21 |
+| `player/escape_progress.gd` | 469 | 604 | +157 | −22 |
 | `player/inventory.gd` | 406 | 413 | +9 | −2 |
 | `player/player.gd` | 2972 | 2993 | +24 | −3 |
 | `player/talent_build.gd` | 348 | 348 | +10 | −10 |
@@ -78,4 +78,4 @@ printf '逐字节一致 %s/25\n' "$count"
 | `factory/cosmetic_restraints.gd` | 0 | 2036 | +2036 | −0 |
 | `factory/moonlight_console/console_util.gd` | 0 | 115 | +115 | −0 |
 | `factory/moonlight_console/trainer.gd` | 0 | 1305 | +1305 | −0 |
-| `factory/save_transfer_test.gd` | 0 | 1321 | +1321 | −0 |
+| `factory/save_transfer_test.gd` | 0 | 1330 | +1330 | −0 |

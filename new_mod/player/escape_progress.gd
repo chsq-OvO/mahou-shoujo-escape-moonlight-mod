@@ -16,6 +16,8 @@ const ESCAPE_XP := 1
 const IRON_COINS := 10
 # Store hundredths, so even a single low-tier file keeps its full alert bonus.
 const PER_LEVEL := 1000
+# The preset profile starts at this many levels before it is first saved.
+const STARTER_LEVELS := 17
 # Count only permanent purchases. Exchanged points can be refunded.
 const MAX_LEVEL := 1 + MAXIMUM - INITIAL
 const LIMIT := (MAX_LEVEL - 1) * PER_LEVEL
@@ -294,7 +296,7 @@ func _starter() -> void:
 	for id in Skills.UNCOMMON: tapes[id] = Skills.thresholds(id)[0]
 	archive.vouchers = 3
 	archive.coins = 80
-	credit = 17 * PER_LEVEL
+	credit = STARTER_LEVELS * PER_LEVEL
 
 # ---- Cross-revision compatibility -------------------------------------------
 # Items and skills added by other revisions stay in their original archive
