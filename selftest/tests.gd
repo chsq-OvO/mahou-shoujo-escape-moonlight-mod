@@ -176,7 +176,7 @@ func _test_k9_workshop() -> void:
 	# --- gate on: the three rows appear and join their categories -------------
 	Options.k9_enabled = true
 	_apply_filter()
-	_check(rows["k9_front"]["line"].visible and rows["k9_hind"]["line"].visible and rows["k9_tail"]["line"].visible and _search_label.text == "35 / 35" and _cat_buttons["all"].text == "全部(35)", "turning the K9 community mod on reveals its three rows and counts 35")
+	_check(rows["k9_front"]["line"].visible and rows["k9_hind"]["line"].visible and rows["k9_tail"]["line"].visible and _search_label.text == "35 / 35" and _cat_buttons["all"].text == "全部(35)", "turning the K9 community mod on shows three rows and counts 35")
 	var k9_cat_ok := true
 	for pair in [["arms", 10], ["legs", 12], ["special", 5], ["all", 35]]:
 		_select_category(String(pair[0]))
@@ -190,70 +190,22 @@ func _test_k9_workshop() -> void:
 	_search_edit.text = ""
 	_on_search_changed("")
 
-	# --- front paw: wear / replace / display / remove --------------------------
+	# --- whole-set wear: one K9 row press installs front + hind + tail ---------
 	var plus_i := _k9_option("k9_front", "k9_spec", TailScript.PLUS)
 	var light_i := _k9_option("k9_front", "k9_spec", TailScript.LIGHT)
-	_check(plus_i >= 0 and light_i >= 0 and rows["k9_front"]["picker"].item_count == 3, "K9 front row exposes light/standard/Plus variants")
-	_pick_wear("k9_front", plus_i)
-	var front = b.binding_at(&"armbinder")
-	_check(front != null and int(front.kind) == int(Binding.Kind.K9_FRONT) and front.k9_spec == TailScript.PLUS and front.display_name.ends_with("Plus"), "K9 front Plus fits the real armbinder slot with its Plus name")
-	_check(_worn_option_index("k9_front", rows["k9_front"]["spec"], b) == plus_i and int(_row_worn_info("k9_front").get("index", -1)) == plus_i and rows["k9_front"]["action"].text == "取下", "worn K9 front maps back to its exact spec option")
-	_check(not rows["armbinder"]["dot"].text.contains("●") and int(_row_worn_info("armbinder").get("index", -1)) == -1, "the ordinary armbinder row does not claim the K9 paw")
-	# swap spec through the card action (selected != worn)
-	_pick("k9_front", light_i)
-	_on_card_action("k9_front")
-	front = b.binding_at(&"armbinder")
-	_check(front != null and int(front.kind) == int(Binding.Kind.K9_FRONT) and front.k9_spec == TailScript.LIGHT and front.display_name.find("轻型") >= 0, "K9 front swaps Plus -> light in place")
-	# card action removes it when selected == worn
-	_pick("k9_front", light_i)
-	_on_card_action("k9_front")
-	_check(b.binding_at(&"armbinder") == null and rows["k9_front"]["action"].text == "戴上", "card action removes the worn K9 paw")
-	# normal armbinder replaces a K9 paw
-	_pick("k9_front", plus_i)
-	_on_wear("k9_front")
-	_pick_wear("armbinder", 0)
-	var plain = b.binding_at(&"armbinder")
-	_check(plain != null and int(plain.kind) == int(Binding.Kind.ARMBINDER) and not Binding.K9_IDS.has(plain.kind), "ordinary armbinder replaces a worn K9 front paw")
-	# precheck: hand gear conflicts; the existing 单手套 must survive a failed K9 swap
-	_clear_body(b)
-	_pick_wear("wrist", 0)
-	_pick_wear("armbinder", 0)
-	var kept = b.binding_at(&"armbinder")
-	_check(b.binding_at(&"wrist") != null and kept != null and int(kept.kind) == int(Binding.Kind.ARMBINDER), "wrist cuffs and an ordinary armbinder coexist for the K9 conflict test")
-	var failed_swap := _wear_option(rows["k9_front"]["spec"], rows["k9_front"]["spec"]["options"][plus_i], b)
-	_check(not failed_swap and b.binding_at(&"armbinder") == kept and int(kept.kind) == int(Binding.Kind.ARMBINDER), "a blocked K9 front swap keeps the previously worn 单手套")
-	var front_reason := _wear_failure_reason(rows["k9_front"]["spec"], rows["k9_front"]["spec"]["options"][plus_i], b)
-	_check(front_reason.find("手臂") >= 0 or front_reason.find("手部") >= 0, "K9 front failure explains the arm/hand conflict")
-	_check(b.binding_at(&"armbinder") == kept and not Binding.K9_IDS.has(kept.kind), "failed K9 front precheck left the armbinder slot untouched")
-	_clear_body(b)
-
-	# --- hind paw -------------------------------------------------------------
 	var hind_i := _k9_option("k9_hind", "k9_spec", TailScript.STANDARD)
 	var hind_plus_i := _k9_option("k9_hind", "k9_spec", TailScript.PLUS)
-	_pick_wear("k9_hind", hind_i)
-	var hind = b.binding_at(&"thigh_root")
-	_check(hind != null and int(hind.kind) == int(Binding.Kind.K9_HIND) and hind.k9_spec == TailScript.STANDARD and hind.display_name == "K9 后爪套", "K9 hind standard fits the real thigh-root slot")
-	_pick("k9_hind", hind_i)
-	_check(_worn_option_index("k9_hind", rows["k9_hind"]["spec"], b) == hind_i and rows["k9_hind"]["action"].text == "取下", "worn K9 hind maps back to its spec option")
-	_on_remove("k9_hind")
-	_check(b.binding_at(&"thigh_root") == null, "K9 hind row removes the paw")
-	_pick_wear("mid_thigh", 0)
-	_check(b.is_worn(&"mid_thigh"), "mid-thigh belt fitted for K9 hind conflict test")
-	var belt_kept = b.binding_at(&"mid_thigh")
-	_pick_wear("k9_hind", hind_plus_i)
-	_check(b.binding_at(&"thigh_root") == null and b.binding_at(&"mid_thigh") == belt_kept, "K9 hind is refused while another leg restraint is worn")
-	_on_remove("mid_thigh")
-	_pick_wear("k9_hind", hind_i)
-	_check(b.binding_at(&"thigh_root") != null and int(b.binding_at(&"thigh_root").kind) == int(Binding.Kind.K9_HIND), "K9 hind fits after the leg conflict is removed")
-	_pick_wear("thigh_root", rows["thigh_root"]["picker"].item_count - 1)
-	_check(b.wears_garter() and int(b.binding_at(&"thigh_root").kind) == int(Binding.Kind.GARTER), "ordinary garter replaces a worn K9 hind")
-
-	# --- tail row -------------------------------------------------------------
-	_clear_body(b)
 	var tail_i4 := _k9_option("k9_tail", "level", 4)
 	var tail_i2 := _k9_option("k9_tail", "level", 2)
-	_check(tail_i4 >= 0 and tail_i2 >= 0 and rows["k9_tail"]["picker"].item_count == 3, "K9 tail row exposes three motor levels")
+	_check(plus_i >= 0 and light_i >= 0 and hind_i >= 0 and hind_plus_i >= 0 and tail_i4 >= 0 and tail_i2 >= 0, "K9 paw rows expose light/standard/Plus and the tail row exposes three levels")
+	_check(rows["k9_front"]["picker"].item_count == 3 and rows["k9_hind"]["picker"].item_count == 3 and rows["k9_tail"]["picker"].item_count == 3, "K9 rows keep three options each")
+	_clear_body(b)
+	_pick("k9_front", plus_i)
+	_pick("k9_hind", hind_plus_i)
+	_pick("k9_tail", tail_i4)
 	_pick_wear("k9_tail", tail_i4)
+	var front = b.binding_at(&"armbinder")
+	var hind = b.binding_at(&"thigh_root")
 	var tail = null
 	var tail_slot: StringName = &""
 	for slot in Binding.EGG_SLOTS:
@@ -261,32 +213,151 @@ func _test_k9_workshop() -> void:
 		if it != null and int(it.kind) == int(Binding.Kind.K9_TAIL):
 			tail = it
 			tail_slot = slot
-	_check(tail != null and int(tail.level) == 4 and tail.egg_site == &"anus_inner" and int(_row_worn_info("eggs").get("capacity", 0)) == 2 and int(_row_worn_info("k9_tail").get("index", -1)) == tail_i4, "K9 tail level 4 fills an egg slot with anus_inner and leaves two egg places")
-	_pick_wear("eggs", 0)
-	var eggs_info := _row_worn_info("eggs")
-	_check(int(eggs_info.get("count", 0)) == 1 and int(eggs_info.get("capacity", 0)) == 2 and bool(_row_worn_info("k9_tail").get("active", false)), "normal eggs share the remaining places with the K9 tail")
-	_on_remove("eggs")
-	_check(b.egg_slots(&"").size() == 1 and b.binding_at(tail_slot) == tail and int(_row_worn_info("eggs").get("count", 0)) == 0, "egg clear keeps the K9 tail")
+	_check(front != null and int(front.kind) == int(Binding.Kind.K9_FRONT) and front.k9_spec == TailScript.PLUS and front.display_name.ends_with("Plus"), "first K9 wear installs the front Plus paw from its picker")
+	_check(hind != null and int(hind.kind) == int(Binding.Kind.K9_HIND) and hind.k9_spec == TailScript.PLUS and hind.display_name.ends_with("Plus"), "first K9 wear installs the hind Plus paw from its picker")
+	_check(tail != null and int(tail.level) == 4 and tail.egg_site == &"anus_inner", "first K9 wear installs the tail level from its picker")
+	_check(rows["k9_front"]["action"].text == "卸下" and rows["k9_hind"]["action"].text == "卸下" and rows["k9_tail"]["action"].text == "卸下", "worn K9 rows offer whole-set unload")
+	_check(String(rows["k9_front"]["name"].text).find("已锁定") >= 0 and _k9_paw_row_locked("k9_front") and _k9_paw_row_locked("k9_hind"), "worn front/hind rows are marked locked")
+	_check(not rows["armbinder"]["dot"].text.contains("●") and int(_row_worn_info("armbinder").get("index", -1)) == -1, "the ordinary armbinder row does not claim the K9 paw")
+	_check(_worn_option_index("k9_front", rows["k9_front"]["spec"], b) == plus_i and _worn_option_index("k9_tail", rows["k9_tail"]["spec"], b) == tail_i4, "worn K9 parts map back to their picked options")
+
+	# --- locked paws: no single swap; ordinary sleeve/garter cannot replace them
+	_pick("k9_front", light_i)
+	_on_wear("k9_front")
+	_check(b.binding_at(&"armbinder") == front and b.binding_at(&"armbinder").k9_spec == TailScript.PLUS, "a worn K9 front paw cannot be swapped or removed on its own")
+	_pick("k9_hind", hind_i)
+	_on_wear("k9_hind")
+	_check(b.binding_at(&"thigh_root") == hind and b.binding_at(&"thigh_root").k9_spec == TailScript.PLUS, "a worn K9 hind paw cannot be swapped or removed on its own")
+	_pick_wear("armbinder", 0)
+	_check(b.binding_at(&"armbinder") == front, "the ordinary armbinder row cannot replace a worn K9 front paw")
+	_pick_wear("thigh_root", rows["thigh_root"]["picker"].item_count - 1)
+	_check(b.binding_at(&"thigh_root") == hind, "the ordinary garter row cannot replace a worn K9 hind paw")
+	var paw_block_reason := _wear_failure_reason(rows["armbinder"]["spec"], rows["armbinder"]["spec"]["options"][0], b)
+	_check(paw_block_reason.find("K9") >= 0 and paw_block_reason.find("整套卸下") >= 0, "the blocked sleeve attempt explains the K9 lock")
+
+	# --- only the tail may be swapped ------------------------------------------
 	_pick("k9_tail", tail_i2)
 	_on_card_action("k9_tail")
-	_check(b.egg_slots(&"").size() == 1 and int(b.binding_at(tail_slot).level) == 2, "K9 tail card action swaps the worn level in place")
+	tail = b.binding_at(tail_slot)
+	_check(tail != null and int(tail.level) == 2 and b.binding_at(&"armbinder") == front and b.binding_at(&"thigh_root") == hind, "the tail row swaps only the tail level and leaves the paws alone")
+	_check(rows["k9_tail"]["action"].text == "卸下" and String(rows["k9_front"]["name"].text).find("已锁定") >= 0, "after a tail swap the unload stays whole-set and the paws stay locked")
 	_pick("k9_tail", tail_i2)
 	_on_card_action("k9_tail")
-	_check(b.egg_slots(&"").is_empty(), "card action removes the K9 tail")
-	# tail refused when all three egg slots are filled by eggs
+	_check(b.binding_at(&"armbinder") == null and b.binding_at(&"thigh_root") == null and b.egg_slots(&"").is_empty(), "unloading the tail row removes the whole K9 trio")
+
+	# --- whole-set unload from a paw row, ignoring locks -----------------------
+	_pick("k9_front", plus_i)
+	_pick("k9_hind", hind_plus_i)
+	_pick("k9_tail", tail_i4)
+	_pick_wear("k9_front", plus_i)
+	front = b.binding_at(&"armbinder")
+	hind = b.binding_at(&"thigh_root")
+	tail = null
+	for slot in Binding.EGG_SLOTS:
+		var it2 = b.binding_at(slot)
+		if it2 != null and int(it2.kind) == int(Binding.Kind.K9_TAIL):
+			tail = it2
+	_check(front != null and hind != null and tail != null, "K9 trio worn again for the unload test")
+	front.has_lock = true
+	hind.has_lock = true
+	tail.has_lock = true
+	_on_card_action("k9_front")
+	_check(b.binding_at(&"armbinder") == null and b.binding_at(&"thigh_root") == null and b.egg_slots(&"").is_empty(), "a K9 paw row unloads the whole trio even when every part is locked")
+	_check(rows["k9_front"]["action"].text == "戴上" and rows["k9_hind"]["action"].text == "戴上" and rows["k9_tail"]["action"].text == "戴上", "K9 rows return to the wear state once unloaded")
+
+	# --- precheck: hand gear blocks the whole first wear; old gear survives ---
+	_clear_body(b)
+	_pick_wear("wrist", 0)
+	_pick_wear("armbinder", 0)
+	var kept = b.binding_at(&"armbinder")
+	_check(b.binding_at(&"wrist") != null and kept != null and int(kept.kind) == int(Binding.Kind.ARMBINDER), "wrist cuffs and an ordinary armbinder coexist for the K9 conflict test")
+	var before_sig := _sig(b)
+	_pick("k9_front", plus_i)
+	_pick("k9_hind", hind_plus_i)
+	_pick("k9_tail", tail_i4)
+	_pick_wear("k9_front", plus_i)
+	_check(_sig(b) == before_sig and b.binding_at(&"armbinder") == kept, "a blocked first K9 wear installs nothing and leaves the previous gear untouched")
+	var front_reason := _wear_failure_reason(rows["k9_front"]["spec"], rows["k9_front"]["spec"]["options"][plus_i], b)
+	_check(front_reason.find("手臂") >= 0 or front_reason.find("手部") >= 0, "K9 front failure explains the arm/hand conflict")
+	var failed_swap := _wear_option(rows["k9_front"]["spec"], rows["k9_front"]["spec"]["options"][plus_i], b)
+	_check(not failed_swap and b.binding_at(&"armbinder") == kept, "a blocked K9 front precheck keeps the previously worn armbinder")
+	_clear_body(b)
+
+	# --- hind paw conflict: mid-thigh belt blocks the whole trio ---------------
+	_pick_wear("mid_thigh", 0)
+	_check(b.is_worn(&"mid_thigh"), "mid-thigh belt fitted for K9 hind conflict test")
+	var belt_kept = b.binding_at(&"mid_thigh")
+	_pick_wear("k9_hind", hind_plus_i)
+	var any_k9 := false
+	for it3 in b._worn.values():
+		if it3 != null and Binding.K9_IDS.has(it3.kind):
+			any_k9 = true
+	_check(not any_k9 and b.binding_at(&"thigh_root") == null and b.binding_at(&"mid_thigh") == belt_kept, "K9 hind is refused while another leg restraint is worn")
+	_on_remove("mid_thigh")
+	_pick("k9_front", plus_i)
+	_pick("k9_hind", hind_i)
+	_pick("k9_tail", tail_i4)
+	_pick_wear("k9_hind", hind_i)
+	_check(b.binding_at(&"thigh_root") != null and int(b.binding_at(&"thigh_root").kind) == int(Binding.Kind.K9_HIND) and b.binding_at(&"thigh_root").k9_spec == TailScript.STANDARD, "K9 hind fits after the leg conflict is removed")
+	_check(b.binding_at(&"armbinder") != null and int(b.binding_at(&"armbinder").kind) == int(Binding.Kind.K9_FRONT) and b.egg_slots(&"").size() == 1, "the hind row also brings the front paw and tail")
+	_on_card_action("k9_hind")
+	_check(b.binding_at(&"thigh_root") == null and b.binding_at(&"armbinder") == null and b.egg_slots(&"").is_empty(), "K9 hind row unloads the whole trio")
+
+	# --- tail row and the egg slots --------------------------------------------
 	for i in 3:
 		_pick_wear("eggs", i % 2)
 	_check(b.egg_slots(&"").size() == 3, "three eggs fill all egg slots")
 	var egg_before := _sig(b)
+	_pick_wear("k9_front", plus_i)
+	_check(_sig(b) == egg_before and b.binding_at(&"armbinder") == null, "first K9 wear is refused while three eggs occupy every slot (the tail needs one)")
 	var tail_refused: bool = not _wear_option(rows["k9_tail"]["spec"], rows["k9_tail"]["spec"]["options"][tail_i4], b)
 	_check(tail_refused and _sig(b) == egg_before and b.egg_slots(&"").size() == 3, "K9 tail is refused while three eggs occupy every slot")
 	_check(_wear_failure_reason(rows["k9_tail"]["spec"], rows["k9_tail"]["spec"]["options"][tail_i4], b).find("跳蛋槽已满") >= 0, "K9 tail failure explains the full egg slots")
 	_clear_body(b)
 
-	# --- presets round trip: K9 front + hind + tail + egg + eye ----------------
-	_pick_wear("k9_front", plus_i)
-	_pick_wear("k9_hind", hind_plus_i)
+	# --- tail + regular egg share the remaining egg slots ----------------------
+	_pick("k9_front", plus_i)
+	_pick("k9_hind", hind_plus_i)
+	_pick("k9_tail", tail_i4)
 	_pick_wear("k9_tail", tail_i4)
+	_pick_wear("eggs", 0)
+	var eggs_info := _row_worn_info("eggs")
+	_check(int(eggs_info.get("count", 0)) == 1 and int(eggs_info.get("capacity", 0)) == 2 and bool(_row_worn_info("k9_tail").get("active", false)), "normal eggs share the remaining places with the K9 tail")
+	_check(int(_row_worn_info("k9_tail").get("index", -1)) == tail_i4, "the tail row still reports its level next to a regular egg")
+	var tail_kept = null
+	var tail_kept_slot: StringName = &""
+	for slot in Binding.EGG_SLOTS:
+		var it4 = b.binding_at(slot)
+		if it4 != null and int(it4.kind) == int(Binding.Kind.K9_TAIL):
+			tail_kept = it4
+			tail_kept_slot = slot
+	_on_remove("eggs")
+	_check(b.binding_at(tail_kept_slot) == tail_kept and b.egg_slots(&"").size() == 1 and int(_row_worn_info("eggs").get("count", 0)) == 0, "egg clear keeps the K9 tail")
+	_on_card_action("k9_front")
+	_check(b.binding_at(&"armbinder") == null and b.egg_slots(&"").is_empty(), "front row unload removes the K9 tail too")
+
+	# --- partial set: a missing paw can be filled in; unload stays whole-set ---
+	_clear_body(b)
+	_pick("k9_front", plus_i)
+	_pick("k9_hind", hind_plus_i)
+	_pick("k9_tail", tail_i4)
+	_pick_wear("k9_front", plus_i)
+	b._erase_equipment(&"armbinder", &"")
+	b._refresh_equipment()
+	_check(b.binding_at(&"armbinder") == null and b.binding_at(&"thigh_root") != null, "front paw removed directly to simulate a partial K9 set")
+	_pick("k9_front", light_i)
+	_on_wear("k9_front")
+	_check(b.binding_at(&"armbinder") != null and int(b.binding_at(&"armbinder").kind) == int(Binding.Kind.K9_FRONT) and b.binding_at(&"armbinder").k9_spec == TailScript.LIGHT, "a missing K9 front paw can be filled in (light)")
+	_check(b.binding_at(&"thigh_root") != null and int(b.binding_at(&"thigh_root").kind) == int(Binding.Kind.K9_HIND) and b.egg_slots(&"").size() == 1, "filling the missing paw leaves the worn hind paw and tail alone")
+	_on_card_action("k9_front")
+	_check(b.binding_at(&"armbinder") == null and b.binding_at(&"thigh_root") == null and b.egg_slots(&"").is_empty(), "whole-set unload works from a filled-in paw")
+
+	# --- presets round trip: K9 front + hind + tail + egg + eye ----------------
+	_clear_body(b)
+	_pick("k9_front", plus_i)
+	_pick("k9_hind", hind_plus_i)
+	_pick("k9_tail", tail_i4)
+	_pick_wear("k9_front", plus_i)
 	_pick_wear("eggs", 1)
 	_pick_wear("eyes", 0)
 	_save_preset(3)
@@ -297,12 +368,12 @@ func _test_k9_workshop() -> void:
 	var tail2 = null
 	var egg2 := 0
 	for slot in Binding.EGG_SLOTS:
-		var it2 = b.binding_at(slot)
-		if it2 == null:
+		var it5 = b.binding_at(slot)
+		if it5 == null:
 			continue
-		if int(it2.kind) == int(Binding.Kind.K9_TAIL):
-			tail2 = it2
-		elif int(it2.kind) == int(Binding.Kind.VIBRATION_EGG):
+		if int(it5.kind) == int(Binding.Kind.K9_TAIL):
+			tail2 = it5
+		elif int(it5.kind) == int(Binding.Kind.VIBRATION_EGG):
 			egg2 += 1
 	_check(front2 != null and int(front2.kind) == int(Binding.Kind.K9_FRONT) and front2.k9_spec == TailScript.PLUS, "preset round-trips the K9 front Plus spec")
 	_check(hind2 != null and int(hind2.kind) == int(Binding.Kind.K9_HIND) and hind2.k9_spec == TailScript.PLUS, "preset round-trips the K9 hind Plus spec")
@@ -311,23 +382,27 @@ func _test_k9_workshop() -> void:
 	var legacy := {"worn": {"armbinder": 0}}
 	var legacy_ok := _restore_snapshot(b, legacy, true)
 	var still_k9 := false
-	for it3 in b._worn.values():
-		if it3 != null and Binding.K9_IDS.has(it3.kind):
+	for it6 in b._worn.values():
+		if it6 != null and Binding.K9_IDS.has(it6.kind):
 			still_k9 = true
 	_check(legacy_ok and b.binding_at(&"armbinder") != null and int(b.binding_at(&"armbinder").kind) == int(Binding.Kind.ARMBINDER) and not still_k9 and b.egg_slots(&"").is_empty(), "legacy K9-less snapshot restores its own gear and leaves no K9 behind")
 	_clear_body(b)
 
-	# --- cfg-style state snapshot/restore on the pure appearance layer ---------
+	# --- pure appearance layer carries no K9 (K9 is real-body only) ------------
 	_set_mode(MODE_PURE)
+	_apply_filter()
 	_clear_body(cosmetic)
+	_check(not rows["k9_front"]["line"].visible and not rows["k9_hind"]["line"].visible and not rows["k9_tail"]["line"].visible and _search_label.text == "32 / 32", "K9 rows are hidden on the pure appearance layer")
 	_pick_wear("k9_front", light_i)
-	_pick_wear("k9_tail", tail_i4)
-	var snap := _snapshot_state(cosmetic)
-	_check(snap.get("worn", {}).has("k9_front") and snap.get("worn", {}).has("k9_tail") and int(snap["worn"]["k9_front"]) == light_i, "state snapshot stores K9 rows by option index (cfg/preset format)")
-	_clear_body(cosmetic)
-	var snap_ok := _restore_snapshot(cosmetic, snap, true)
-	_check(snap_ok and cosmetic.binding_at(&"armbinder") != null and int(cosmetic.binding_at(&"armbinder").kind) == int(Binding.Kind.K9_FRONT) and cosmetic.egg_slots(&"").size() == 1, "state snapshot restores K9 on the pure appearance layer")
+	_check(cosmetic._worn.is_empty() and actor.body.binding_at(&"armbinder") == null, "wearing K9 on the pure appearance layer is refused")
+	var pure_snap := _snapshot_state(cosmetic)
+	_check(not pure_snap["worn"].has("k9_front") and not pure_snap["worn"].has("k9_hind") and not pure_snap["worn"].has("k9_tail"), "pure appearance snapshot never contains K9 rows")
+	var legacy_appearance := {"picks": {}, "worn": {"k9_front": light_i, "k9_hind": hind_i, "k9_tail": tail_i4}, "eggs": []}
+	var pure_ok := _restore_snapshot(cosmetic, legacy_appearance, true)
+	_check(not pure_ok and cosmetic._worn.is_empty(), "K9 entries in a pure appearance snapshot are ignored")
 	_set_mode(MODE_REAL)
+	_apply_filter()
+	_check(rows["k9_front"]["line"].visible and rows["k9_hind"]["line"].visible and rows["k9_tail"]["line"].visible, "K9 rows reappear after switching back to the real layer")
 
 	# --- gate off hides K9 from snapshot and restore ---------------------------
 	Options.k9_enabled = false
@@ -335,11 +410,12 @@ func _test_k9_workshop() -> void:
 	_clear_body(b)
 	_pick_wear("k9_front", plus_i)
 	var snap_off := _snapshot_state(b)
-	_check(not snap_off["worn"].has("k9_front") and not snap_off["worn"].has("k9_hind") and not snap_off["worn"].has("k9_tail") and b._worn.is_empty(), "with the mod off, K9 is refused and not saved into presets")
-	var ignored := _restore_snapshot(b, snap, true)
+	_check(not snap_off["worn"].has("k9_front") and not snap_off["worn"].has("k9_hind") and not snap_off["worn"].has("k9_tail") and b._worn.is_empty(), "with the mod off, K9 is refused and not saved into snapshots")
+	var k9_snap := {"picks": {}, "worn": {"k9_front": plus_i, "k9_hind": hind_plus_i, "k9_tail": tail_i4}, "eggs": []}
+	var ignored := _restore_snapshot(b, k9_snap, true)
 	var k9_after := false
-	for it4 in b._worn.values():
-		if it4 != null and Binding.K9_IDS.has(it4.kind):
+	for it7 in b._worn.values():
+		if it7 != null and Binding.K9_IDS.has(it7.kind):
 			k9_after = true
 	_check(not ignored and not k9_after and b._worn.is_empty() and not rows["k9_front"]["line"].visible, "a saved K9 snapshot does not wear K9 while the community mod is off")
 	Options.k9_enabled = true
@@ -356,14 +432,20 @@ func _test_k9_workshop() -> void:
 	var right2 = loot2.master_key()
 	bag.thighs[0] = left2
 	bag.thighs[1] = right2
-	_pick_wear("k9_front", plus_i)
-	_pick_wear("k9_tail", tail_i4)
+	# Partial set (front + tail, garter kept on the thigh root): built through the
+	# lower-level fit call because the linked UI only installs the whole trio.
+	_pick("k9_front", plus_i)
+	_pick("k9_tail", tail_i4)
+	_wear_option(rows["k9_front"]["spec"], rows["k9_front"]["spec"]["options"][plus_i], b)
+	_wear_option(rows["k9_tail"]["spec"], rows["k9_tail"]["spec"]["options"][tail_i4], b)
 	_pick_wear("eyes", 0)
-	_check(b.wears_garter() and int(b.binding_at(&"armbinder").kind) == int(Binding.Kind.K9_FRONT) and b.egg_slots(&"").size() == 1, "garter + K9 front + K9 tail + eye gear fitted for clear test")
+	_check(b.wears_garter() and b.binding_at(&"armbinder") != null and int(b.binding_at(&"armbinder").kind) == int(Binding.Kind.K9_FRONT) and b.egg_slots(&"").size() == 1, "garter + K9 front + K9 tail + eye gear fitted for clear test")
 	_on_clear_all()
-	_check(b._worn.size() == 1 and b.binding_at(&"thigh_root") == garter and b.wears_garter() and bag.garter == garter_bag and bag.thighs == [left2, right2], "解除当前层 keeps the original garter and its two items but releases K9")
+	_check(b._worn.size() == 1 and b.binding_at(&"thigh_root") == garter and b.wears_garter() and bag.garter == garter_bag and bag.thighs == [left2, right2], "解除当前层 keeps the original garter and bag items while releasing K9 and eyes")
+	_pick("k9_front", plus_i)
+	_pick("k9_hind", hind_i)
+	_pick("k9_tail", tail_i4)
 	_pick_wear("k9_hind", hind_i)
-	_pick_wear("k9_tail", tail_i4)
 	_check(int(b.binding_at(&"thigh_root").kind) == int(Binding.Kind.K9_HIND) and b.egg_slots(&"").size() == 1, "K9 hind and tail fitted over the kept garter before 全部脱下")
 	_on_clear_target()
 	_check(b._worn.is_empty(), "全部脱下 clears everything including the garter and K9")

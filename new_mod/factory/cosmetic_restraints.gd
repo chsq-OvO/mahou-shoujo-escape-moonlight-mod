@@ -1089,6 +1089,9 @@ func _on_option_label_input(event: InputEvent, key: String) -> void:
 func _open_option_popup(key: String) -> void:
 	if not rows.has(key):
 		return
+	if _k9_paw_row_locked(key):
+		notify("K9 前爪/后爪已锁定：只能整套卸下；只允许更换尾巴")
+		return
 	var r: Dictionary = rows[key]
 	var picker: OptionButton = r["picker"]
 	if picker.item_count <= 0:
@@ -1108,6 +1111,15 @@ func _open_option_popup(key: String) -> void:
 func _on_picker_selected(_index: int, key: String) -> void:
 	if not rows.has(key):
 		return
+	if _k9_paw_row_locked(key):
+		var picker_reset: OptionButton = rows[key]["picker"]
+		var spec_reset: Dictionary = rows[key]["spec"]
+		var worn_reset := _worn_option_index(key, spec_reset, _target_body())
+		if worn_reset >= 0 and worn_reset < picker_reset.item_count:
+			picker_reset.select(worn_reset)
+		_sync_card(key)
+		notify("K9 前爪/后爪已锁定：只能整套卸下；只允许更换尾巴")
+		return
 	_save_state()
 	_sync_card(key)
 	var picker: OptionButton = rows[key]["picker"]
@@ -1118,6 +1130,9 @@ func _on_picker_selected(_index: int, key: String) -> void:
 
 func _cycle_option(key: String, delta: int) -> void:
 	if not rows.has(key):
+		return
+	if _k9_paw_row_locked(key):
+		notify("K9 前爪/后爪已锁定：只能整套卸下；只允许更换尾巴")
 		return
 	var picker: OptionButton = rows[key]["picker"]
 	if picker.item_count <= 1:
@@ -1131,6 +1146,10 @@ func _on_card_action(key: String) -> void:
 		return
 	if key == "eggs":
 		_on_wear(key)
+		return
+	if _k9_paw_row_locked(key):
+		# 前/后爪在身时只读：按钮恒为整套卸下
+		_on_remove(key)
 		return
 	var info := _row_worn_info(key)
 	var picker: OptionButton = rows[key]["picker"]
@@ -1204,7 +1223,34 @@ func _sync_card(key: String) -> void:
 	else:
 		state_label.text = ("已穿：" + worn_name) if active else ""
 	var action: Button = r["action"]
-	if key == "eggs":
+	if _is_k9_row(key) and _k9_real_mode():
+		# K9 三行联动：前/后爪在身时锁定，只允许换尾巴；任一行「卸下」都整套卸。
+		var k9_info := _k9_set_info(_target_body())
+		var k9_any: bool = int(k9_info["count"]) > 0
+		var own_worn := false
+		if key == "k9_front":
+			own_worn = k9_info["front"] != null
+		elif key == "k9_hind":
+			own_worn = k9_info["hind"] != null
+		else:
+			own_worn = k9_info["tail"] != null
+		if _k9_paw_row_locked(key):
+			option_label.text = (worn_name if worn_name != "" else opt_name) + "（已锁定）"
+			option_label.tooltip_text = "K9 前爪/后爪在身时锁定：只能整套卸下；尾巴可单独更换"
+		action.disabled = false
+		if key == "k9_tail" and own_worn and picker.selected != worn_idx:
+			action.text = "换上"
+			style_button(action, "gold")
+			action.tooltip_text = "只更换 K9 尾巴（2/3/4 级），前爪、后爪保持不变"
+		elif own_worn:
+			action.text = "卸下"
+			style_button(action, "pink")
+			action.tooltip_text = "卸下 K9 整套（前爪、后爪、尾巴一起；强制卸除，无视锁）"
+		else:
+			action.text = "戴上"
+			style_button(action, "soft")
+			action.tooltip_text = ("补齐这一件 K9 部件" if k9_any else "一次戴上 K9 前爪、后爪、尾巴（按三行当前选择）")
+	elif key == "eggs":
 		var n: int = int(info["count"])
 		var capacity: int = info.get("capacity", Binding.EGG_SLOTS.size())
 		action.disabled = n >= capacity
@@ -1246,7 +1292,9 @@ func _apply_filter() -> void:
 		allowed = W_CAT_KEYS[_cat]
 	# K9 rows follow the external community-mod switch (社区模组 → K9 收押).
 	# While it is off they are not counted, not searchable and not shown.
-	var k9_on: bool = Options.k9_enabled
+	# They are only offered on the real body layer; pure appearance carries no
+	# K9 (K9 also changes movement/posture, which a look-only layer cannot).
+	var k9_on: bool = Options.k9_enabled and mode == MODE_REAL
 	var total := 0
 	for key in rows:
 		var r: Dictionary = rows[key]
@@ -1448,6 +1496,99 @@ func _right_catalog() -> Array:
 func _is_k9_row(key: String) -> bool:
 	return key in K9_ROW_KEYS
 
+func _k9_real_mode() -> bool:
+	return actor != null and mode == MODE_REAL and Options.k9_enabled
+
+func _k9_target_enabled(target) -> bool:
+	return actor != null and target != null and target == actor.body and Options.k9_enabled
+
+# Real-body K9 parts actually worn. Kind-checked, so a normal sleeve in the
+# armbinder slot is never mistaken for a K9 paw.
+func _k9_set_info(target) -> Dictionary:
+	var front = null
+	var hind = null
+	var tail = null
+	if target != null:
+		var f = target.binding_at(&"armbinder")
+		if f != null and int(f.kind) == int(Binding.Kind.K9_FRONT):
+			front = f
+		var h = target.binding_at(&"thigh_root")
+		if h != null and int(h.kind) == int(Binding.Kind.K9_HIND):
+			hind = h
+		for slot in Binding.EGG_SLOTS:
+			var item = target.binding_at(slot)
+			if item != null and int(item.kind) == int(Binding.Kind.K9_TAIL):
+				tail = item
+				break
+	return {"front": front, "hind": hind, "tail": tail,
+		"count": (1 if front != null else 0) + (1 if hind != null else 0) + (1 if tail != null else 0)}
+
+# Front/hind paw rows are read-only once that paw is worn: only the tail may
+# be swapped; a missing part may still be filled in, and any row can unload
+# the whole set.
+func _k9_paw_row_locked(key: String) -> bool:
+	if key != "k9_front" and key != "k9_hind":
+		return false
+	if not _k9_real_mode():
+		return false
+	var info := _k9_set_info(_target_body())
+	return info["front"] != null if key == "k9_front" else info["hind"] != null
+
+# Force-remove the worn K9 trio as one action. Locks are not consulted (the
+# console forces removal everywhere); other gear in those slots is untouched.
+func _erase_k9_set(target) -> bool:
+	if target == null:
+		return false
+	var removed := false
+	var front = target.binding_at(&"armbinder")
+	if front != null and int(front.kind) == int(Binding.Kind.K9_FRONT):
+		target._erase_equipment(&"armbinder", &"")
+		removed = true
+	var hind = target.binding_at(&"thigh_root")
+	if hind != null and int(hind.kind) == int(Binding.Kind.K9_HIND):
+		target._erase_equipment(&"thigh_root", &"")
+		removed = true
+	for slot in Binding.EGG_SLOTS:
+		var tail = target.binding_at(slot)
+		if tail != null and int(tail.kind) == int(Binding.Kind.K9_TAIL):
+			target._erase_equipment(slot, &"")
+			removed = true
+	if removed:
+		target._refresh_equipment()
+	return removed
+
+# First K9 wear installs the whole trio (front, hind, tail) from the three row
+# pickers. Every precheck runs before anything is erased; a failed fit rolls
+# the partially installed K9 parts back so no lone paw is left behind.
+func _wear_k9_set(target) -> String:
+	if target == null:
+		return "当前没有可作用的身体"
+	var chosen := {}
+	for row_key in K9_ROW_KEYS:
+		if not rows.has(row_key):
+			return "K9 部件行缺失"
+		var picker: OptionButton = rows[row_key]["picker"]
+		var options: Array = rows[row_key]["spec"]["options"]
+		if picker.selected < 0 or picker.selected >= options.size():
+			return "K9 选项无效"
+		chosen[row_key] = options[picker.selected]
+	var front_reason: String = _k9_paw_precheck(target, chosen["k9_front"], rows["k9_front"]["spec"])
+	if front_reason != "":
+		return front_reason
+	var hind_reason: String = _k9_paw_precheck(target, chosen["k9_hind"], rows["k9_hind"]["spec"])
+	if hind_reason != "":
+		return hind_reason
+	var tail_reason: String = _k9_tail_precheck(target)
+	if tail_reason != "":
+		return tail_reason
+	var ok_front: bool = _wear_option(rows["k9_front"]["spec"], chosen["k9_front"], target)
+	var ok_hind: bool = ok_front and _wear_option(rows["k9_hind"]["spec"], chosen["k9_hind"], target)
+	var ok_tail: bool = ok_front and ok_hind and _wear_option(rows["k9_tail"]["spec"], chosen["k9_tail"], target)
+	if not (ok_front and ok_hind and ok_tail):
+		_erase_k9_set(target)
+		return "未能全部装配（冲突或槽位不允许），已回滚"
+	return ""
+
 # Official K9 rules (mods/k9/actions.gd::conflicts) decide whether a paw could
 # be fitted after the gear this row owns is removed. Runs before anything is
 # erased, so a refused K9 swap keeps the old item.
@@ -1538,9 +1679,22 @@ func _on_wear(key: String) -> void:
 	if not rows.has(key): return
 	var entry: Dictionary = rows[key]
 	var spec: Dictionary = entry["spec"]
-	if _is_k9_row(key) and not Options.k9_enabled:
-		notify("K9 收押模组未启用（标题页 → 社区模组 → K9 收押）")
-		return
+	if _is_k9_row(key):
+		if not Options.k9_enabled:
+			notify("K9 收押模组未启用（标题页 → 社区模组 → K9 收押）")
+			return
+		if not _k9_real_mode():
+			notify("K9 不参与纯外观层：请切回真实层再操作")
+			return
+		var k9_info := _k9_set_info(_target_body())
+		if int(k9_info["count"]) == 0:
+			# 三行联动：初始佩戴一次戴齐前爪、后爪、尾巴
+			var set_error := _wear_k9_set(_target_body())
+			_after_change(("已戴上 K9 三件套（前爪、后爪、尾巴）") if set_error == "" else ("无法戴上 K9 三件套：" + set_error))
+			return
+		if _k9_paw_row_locked(key):
+			notify("K9 前爪/后爪已锁定：只能整套卸下；只允许更换尾巴")
+			return
 	var picker: OptionButton = entry["picker"]
 	var options: Array = spec["options"]
 	if picker.selected < 0 or picker.selected >= options.size(): return
@@ -1555,6 +1709,12 @@ func _wear_failure_reason(spec: Dictionary, option: Dictionary, target) -> Strin
 	# Our catalog never hides a type just because it currently cannot fit; give
 	# the specific prerequisite instead of a blanket "failed".
 	var special := String(spec.get("special", ""))
+	if target != null and special != "k9_front" and special != "k9_hind" and special != "k9_tail":
+		var guard_slot := StringName(spec.get("slot", &""))
+		if guard_slot == &"armbinder" or guard_slot == &"thigh_root":
+			var guard_item = target.binding_at(guard_slot)
+			if guard_item != null and (int(guard_item.kind) == int(Binding.Kind.K9_FRONT) or int(guard_item.kind) == int(Binding.Kind.K9_HIND)):
+				return "K9 前爪/后爪在身时锁定：请先在 K9 行整套卸下，再换其他拘束"
 	if special == "k9_front" or special == "k9_hind":
 		var k9_reason := _k9_paw_precheck(target, option, spec)
 		if k9_reason != "":
@@ -1581,6 +1741,19 @@ func _wear_option(spec: Dictionary, option: Dictionary, target = null) -> bool:
 	if target == null:
 		return false
 	var special := String(spec.get("special", ""))
+	if special == "k9_front" or special == "k9_hind" or special == "k9_tail":
+		# K9 lives on the real body only; pure appearance deliberately carries none.
+		if not _k9_real_mode() or target != actor.body:
+			return false
+	else:
+		# While a K9 paw sits in its slot, the ordinary sleeve/garter rows must
+		# not quietly replace it: old gear is removed only as a whole K9 set.
+		if target == actor.body:
+			var guard_slot := StringName(spec.get("slot", &""))
+			if guard_slot == &"armbinder" or guard_slot == &"thigh_root":
+				var guard_item = target.binding_at(guard_slot)
+				if guard_item != null and (int(guard_item.kind) == int(Binding.Kind.K9_FRONT) or int(guard_item.kind) == int(Binding.Kind.K9_HIND)):
+					return false
 	var real: bool = target == actor.body
 	var previous_free_kinds: bool = target.free_kinds
 	if real:
@@ -1755,7 +1928,7 @@ func _snapshot_state(target = null) -> Dictionary:
 	var picks := {}
 	var worn := {}
 	for key in rows:
-		if _is_k9_row(String(key)) and not Options.k9_enabled:
+		if _is_k9_row(String(key)) and not _k9_target_enabled(target):
 			continue
 		picks[key] = rows[key]["picker"].selected
 		var spec: Dictionary = rows[key]["spec"]
@@ -1800,7 +1973,7 @@ func _restore_snapshot(target, state: Dictionary, select_picks := true) -> bool:
 	var picks = state.get("picks", {})
 	if select_picks and picks is Dictionary:
 		for key in rows:
-			if _is_k9_row(String(key)) and not Options.k9_enabled: continue
+			if _is_k9_row(String(key)) and not _k9_target_enabled(target): continue
 			if not picks.has(key): continue
 			var pv = picks[key]
 			if not (pv is int or pv is float): continue
@@ -1812,7 +1985,7 @@ func _restore_snapshot(target, state: Dictionary, select_picks := true) -> bool:
 	var worn_state = state.get("worn", {})
 	if worn_state is Dictionary:
 		for key in _restore_order():
-			if _is_k9_row(key) and not Options.k9_enabled: continue
+			if _is_k9_row(key) and not _k9_target_enabled(target): continue
 			if not worn_state.has(key) or not rows.has(key): continue
 			var spec: Dictionary = rows[key]["spec"]
 			var options: Array = spec["options"]
@@ -1904,7 +2077,14 @@ func _notify_view_changed() -> void:
 func _on_remove(key: String) -> void:
 	if not rows.has(key): return
 	var spec: Dictionary = rows[key]["spec"]
-	if _is_k9_row(key) and not Options.k9_enabled:
+	if _is_k9_row(key):
+		if not Options.k9_enabled:
+			return
+		if not _k9_real_mode():
+			notify("K9 不参与纯外观层：请切回真实层再操作")
+			return
+		var removed := _erase_k9_set(_target_body())
+		_after_change("已卸下 K9 三件套（前爪、后爪、尾巴；强制卸除，无视锁）" if removed else "K9 三件套不在身")
 		return
 	_erase_row(spec)
 	_after_change("已脱下")
