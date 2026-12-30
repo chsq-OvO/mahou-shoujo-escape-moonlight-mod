@@ -128,10 +128,10 @@ bash build_pc.sh compiled_selftest outputs/selftest_auto_0.04.exe selftest \
   "$(cygpath -m "$PWD/selftest/compiled/cosmetic_restraints_selftest.gdc")"
 APPDATA="$(cygpath -w "$PWD/selftest_appdata")" MOONLIGHT_SELFTEST=1 \
   ./outputs/selftest_auto_0.04.exe --headless --quit-after 3600 > logs/selftest_0.04_auto.log 2>&1
-grep -aF '[MSTEST] SUMMARY pass=169 fail=0' logs/selftest_0.04_auto.log
+grep -aF '[MSTEST] SUMMARY pass=186 fail=0' logs/selftest_0.04_auto.log
 ```
 
-**验收目标为 169 项通过、0 项失败**，同时检查日志中无 `SCRIPT ERROR` 或 `Invalid call`。抽奖币路径、读取和还原均按 `_live_slot()` 获取的槽位进行。自测入口仅用于测试程序。正式程序还需单独冒烟检查标题页切档、存档管理、读档、F8、K9 与触屏入口。Android 系统文件选择器、授权及 ZIP 读回需要在设备上确认。
+**验收目标为 186 项通过、0 项失败**，同时检查日志中无 `SCRIPT ERROR` 或 `Invalid call`。抽奖币路径、读取和还原均按 `_live_slot()` 获取的槽位进行。自测入口仅用于测试程序。正式程序还需单独冒烟检查标题页切档、存档管理、读档、F8、K9 与触屏入口。Android 系统文件选择器、授权及 ZIP 读回需要在设备上确认。
 
 ## 致谢与来源
 
