@@ -3,7 +3,7 @@
 基线为 Nerou2/mahou-shoujo-escape-godot 的 tag `0.04`，提交 `cf290934b2933574468485ffbbedd488642956ed`。补丁从上游同路径脚本的 LF 副本生成，路径相对于游戏工程根目录。仅包含生产 GDScript，自测入口与构建工具单独维护。
 
 - [changed-official-21.patch](changed-official-21.patch) 修改 21 个已有文件。`factory/factory.gd` 和 `factory/title_screen.gd` 沿用早期 GDRE 反编译稿合并的写法，差异包含格式变化。
-- [new-files-4.patch](new-files-4.patch) 新增 4 个文件。`factory/save_transfer_test.gd` 是正式存档管理面板，保留原资源路径。
+- [new-files-4.patch](new-files-4.patch) 新增 4 个文件。`factory/save_transfer_test.gd` 是存档管理 2.0 面板，保留原资源路径。导入、导出自动选择文件框，日志和诊断默认折叠。编号档覆盖会明确提示无备份，可直接确认。
 - [完整改动说明](../docs/0.04_完整改动说明.md) 按功能和脚本列出分工。[存档管理说明](../docs/0.04_存档导入导出与多槽位说明.md) 说明覆盖、恢复和永久删除的边界。
 
 ## 应用与验证
@@ -57,7 +57,7 @@ printf '逐字节一致 %s/25\n' "$count"
 | `factory/hook_trial.gd` | 689 | 691 | +5 | −3 |
 | `factory/inventory_bar.gd` | 897 | 918 | +26 | −5 |
 | `factory/pause_menu.gd` | 669 | 741 | +83 | −11 |
-| `factory/portrait_panel.gd` | 1000 | 1130 | +137 | −7 |
+| `factory/portrait_panel.gd` | 1000 | 1117 | +124 | −7 |
 | `factory/run_state.gd` | 1021 | 1024 | +6 | −3 |
 | `factory/save_menu.gd` | 583 | 586 | +4 | −1 |
 | `factory/save_slots.gd` | 682 | 683 | +4 | −3 |
@@ -78,4 +78,4 @@ printf '逐字节一致 %s/25\n' "$count"
 | `factory/cosmetic_restraints.gd` | 0 | 2036 | +2036 | −0 |
 | `factory/moonlight_console/console_util.gd` | 0 | 115 | +115 | −0 |
 | `factory/moonlight_console/trainer.gd` | 0 | 1305 | +1305 | −0 |
-| `factory/save_transfer_test.gd` | 0 | 1330 | +1330 | −0 |
+| `factory/save_transfer_test.gd` | 0 | 1506 | +1506 | −0 |
