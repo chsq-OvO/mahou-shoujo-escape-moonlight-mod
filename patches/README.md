@@ -2,7 +2,7 @@
 
 基线为 Nerou2/mahou-shoujo-escape-godot 的 tag `0.04`，提交 `cf290934b2933574468485ffbbedd488642956ed`。补丁从上游同路径脚本的 LF 副本生成，路径相对于游戏工程根目录。仅包含生产 GDScript，自测入口与构建工具单独维护。
 
-- [changed-official-20.patch](changed-official-20.patch) 修改 20 个已有文件。`factory/factory.gd` 和 `factory/title_screen.gd` 沿用早期 GDRE 反编译稿合并的写法，差异包含格式变化。
+- [changed-official-21.patch](changed-official-21.patch) 修改 21 个已有文件。`factory/factory.gd` 和 `factory/title_screen.gd` 沿用早期 GDRE 反编译稿合并的写法，差异包含格式变化。
 - [new-files-4.patch](new-files-4.patch) 新增 4 个文件。`factory/save_transfer_test.gd` 是正式存档管理面板，保留原资源路径。
 - [完整改动说明](../docs/0.04_完整改动说明.md) 按功能和脚本列出分工。[存档管理说明](../docs/0.04_存档导入导出与多槽位说明.md) 说明覆盖、恢复和永久删除的边界。
 
@@ -22,13 +22,13 @@ import sys
 root = Path(sys.argv[1])
 paths = [p.relative_to("new_mod") for p in Path("new_mod").rglob("*.gd")]
 existing = [root / p for p in paths if (root / p).is_file()]
-assert len(paths) == 24 and len(existing) == 20
+assert len(paths) == 25 and len(existing) == 21
 for p in existing:
     p.write_bytes(p.read_bytes().replace(b"\r\n", b"\n"))
 PY
 (
   cd "$work"
-  patches=("$mod/patches/changed-official-20.patch" "$mod/patches/new-files-4.patch")
+  patches=("$mod/patches/changed-official-21.patch" "$mod/patches/new-files-4.patch")
   git -c core.autocrlf=false apply --check --whitespace=nowarn "${patches[@]}"
   git -c core.autocrlf=false apply --whitespace=nowarn "${patches[@]}"
 )
@@ -37,8 +37,8 @@ while IFS= read -r -d '' file; do
   cmp "$file" "$work/${file#new_mod/}"
   count=$((count + 1))
 done < <(find new_mod -type f -name '*.gd' -print0)
-test "$count" -eq 24
-printf '逐字节一致 %s/24\n' "$count"
+test "$count" -eq 25
+printf '逐字节一致 %s/25\n' "$count"
 ```
 
 ## 文件清单
@@ -49,9 +49,10 @@ printf '逐字节一致 %s/24\n' "$count"
 
 | 文件 | 上游行数 | 改版行数 | 新增 | 删除 |
 |---|---:|---:|---:|---:|
+| `factory/archive_menu.gd` | 923 | 1022 | +104 | −5 |
 | `factory/command_panel.gd` | 855 | 1077 | +237 | −15 |
 | `factory/escape_report.gd` | 552 | 554 | +3 | −1 |
-| `factory/factory.gd` | 1375 | 1448 | +389 | −316 |
+| `factory/factory.gd` | 1375 | 1448 | +381 | −308 |
 | `factory/foot_placement.gd` | 71 | 71 | +1 | −1 |
 | `factory/hook_trial.gd` | 689 | 691 | +5 | −3 |
 | `factory/inventory_bar.gd` | 897 | 918 | +26 | −5 |
@@ -62,10 +63,10 @@ printf '逐字节一致 %s/24\n' "$count"
 | `factory/save_slots.gd` | 682 | 683 | +4 | −3 |
 | `factory/struggle_trial.gd` | 1098 | 1097 | +1 | −2 |
 | `factory/talent_menu.gd` | 737 | 737 | +1 | −1 |
-| `factory/title_screen.gd` | 799 | 837 | +478 | −440 |
+| `factory/title_screen.gd` | 799 | 837 | +460 | −422 |
 | `mods/k9/distribution.gd` | 141 | 248 | +124 | −17 |
 | `player/body_parts.gd` | 1903 | 1992 | +91 | −2 |
-| `player/escape_progress.gd` | 469 | 516 | +60 | −13 |
+| `player/escape_progress.gd` | 469 | 602 | +154 | −21 |
 | `player/inventory.gd` | 406 | 413 | +9 | −2 |
 | `player/player.gd` | 2972 | 2993 | +24 | −3 |
 | `player/talent_build.gd` | 348 | 348 | +10 | −10 |
@@ -77,4 +78,4 @@ printf '逐字节一致 %s/24\n' "$count"
 | `factory/cosmetic_restraints.gd` | 0 | 2036 | +2036 | −0 |
 | `factory/moonlight_console/console_util.gd` | 0 | 115 | +115 | −0 |
 | `factory/moonlight_console/trainer.gd` | 0 | 1305 | +1305 | −0 |
-| `factory/save_transfer_test.gd` | 0 | 1280 | +1280 | −0 |
+| `factory/save_transfer_test.gd` | 0 | 1321 | +1321 | −0 |

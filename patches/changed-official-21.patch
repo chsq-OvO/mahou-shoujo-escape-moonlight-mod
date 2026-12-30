@@ -1,7 +1,210 @@
+diff --git a/factory/archive_menu.gd b/factory/archive_menu.gd
+index 8b88f43..f26e789 100644
+--- a/factory/archive_menu.gd
++++ b/factory/archive_menu.gd
+@@ -23,7 +23,7 @@ const Line := Color("#595e89")
+ const Dark := Color("#151b38ed")
+ const Purple := Color("#c9a7ff")
+ const Tabs := ["仓库","星轨抽取","录像带兑换"]
+-enum View { DEPOT, BANNER, EXCHANGE, ODDS, HISTORY, REVEAL, RESULT, PACK }
++enum View { DEPOT, BANNER, EXCHANGE, ODDS, HISTORY, REVEAL, RESULT, PACK, UNKNOWN }
+ 
+ var profile := Profile.new()
+ var view := View.DEPOT
+@@ -68,6 +68,10 @@ var total_stock := 0
+ var stock_page := 0
+ var flight: Tween
+ var token: TextureRect
++var unknown_card: Button
++var unknown_keys: Array[String] = []
++var unknown_skills: Array[String] = []
++var unknown_return := View.DEPOT
+ 
+ static func prepare(parent: Control, build, cancel: Callable, confirm: Callable, keys = null) -> bool:
+ 	# Restart launches directly after packing. Setup edits a draft even with empty stock.
+@@ -120,6 +124,9 @@ func _input(event: InputEvent) -> void:
+ 		_back()
+ 
+ func _back() -> void:
++	if view == View.UNKNOWN:
++		_open(unknown_return)
++		return
+ 	if view == View.PACK and proposed:
+ 		_cancel_swap()
+ 		return
+@@ -187,6 +194,7 @@ func _open(next: int) -> void:
+ 	selected = &""
+ 	filters.clear()
+ 	pockets.clear()
++	unknown_card = null
+ 	view = next
+ 	stage.banner = view == View.BANNER
+ 	if sheet:
+@@ -206,7 +214,7 @@ func _open(next: int) -> void:
+ 		_label(sheet,Rect2(75,36,560,60),"背包与仓库",35,Gold,true)
+ 	else:
+ 		for i in Tabs.size():
+-			var active := (view==i or (view>View.EXCHANGE and i==View.BANNER))
++			var active := (view==i or (i==View.BANNER and view in [View.ODDS,View.HISTORY,View.REVEAL,View.RESULT]) or (i==View.DEPOT and view==View.UNKNOWN))
+ 			var tab := _btn(sheet,Rect2(65+i*200,37,184,56),Tabs[i],_open.bind(i),active)
+ 			if active: tab.grab_focus()
+ 		var amount := str(profile.archive.coins)
+@@ -226,6 +234,7 @@ func _open(next: int) -> void:
+ 		View.HISTORY: _history()
+ 		View.EXCHANGE: _exchange()
+ 		View.PACK, View.DEPOT: _depot()
++		View.UNKNOWN: _unknown_page()
+ 
+ func _coin(c: Control, at: Vector2, r: float, ink: Color) -> void:
+ 	c.draw_circle(at,r,ink,false,2,true)
+@@ -338,6 +347,8 @@ func _award(prize: Dictionary) -> Dictionary:
+ 		label = Skills.NAMES[prize.id]
+ 	else:
+ 		var item := Loot.supply(prize.id)
++		if item == null:
++			return {"stars":prize.stars, "icon":preload("res://factory/art/warehouse.svg"), "label":"未知内容", "category":"其 他 版 本 内 容", "card":false}
+ 		if ToolFrames.has(prize.id):
+ 			var art := AtlasTexture.new()
+ 			art.atlas = ProjectorArt
+@@ -360,7 +371,8 @@ func _star(c: Control, at: Vector2, r: float, color: Color) -> void:
+ func _name(prize: Dictionary) -> String:
+ 	if prize.id in Pool.CHOICE_GROUPS: return Loot.Item.RARITY_NAMES[Pool.CHOICE_GROUPS[prize.id]+1]+"录像带自选"
+ 	if Skills.NAMES.has(prize.id): return Skills.NAMES[prize.id]
+-	return Loot.supply(prize.id).display_name
++	var item := Loot.supply(prize.id)
++	return item.display_name if item else "未知内容（%s）" % String(prize.id)
+ 
+ func _icon(c: Control, tex: Texture2D, area: Rect2) -> TextureRect:
+ 	var pic := TextureRect.new()
+@@ -638,7 +650,19 @@ func _depot() -> void:
+ 	var packing := view == View.PACK
+ 	var stock: Dictionary = profile.archive.stock
+ 	total_stock = 0
+-	for n in stock.values(): total_stock += n
++	unknown_keys.clear()
++	var keys: Array = []
++	for key in stock:
++		if Profile.is_known_stock_key(key):
++			total_stock += stock[key]
++			keys.append(key)
++		elif key is String:
++			unknown_keys.append(key)
++	unknown_skills.clear()
++	for id in profile.tapes:
++		if (id is StringName or id is String) and not Skills.NAMES.has(StringName(String(id))):
++			var amount = profile.tapes[id]
++			if amount is int and amount > 0: unknown_skills.append(String(id))
+ 	inventory_title = _label(sheet,Rect2(83,143,300,68),"库存　%d 件" % total_stock,31,Gold,true)
+ 	_panel(Rect2(78,233,816,583))
+ 	stock_grid = _grid(Rect2(100,253,787,545),3)
+@@ -649,7 +673,6 @@ func _depot() -> void:
+ 		tab.add_theme_color_override("font_pressed_color",Gold)
+ 		tab.disabled = true
+ 		filters.append(tab)
+-	var keys := stock.keys()
+ 	keys.sort_custom(func(a: String,b: String):
+ 		var id := a.get_slice("/",0)
+ 		var other := b.get_slice("/",0)
+@@ -679,6 +702,9 @@ func _depot() -> void:
+ 		cards[key] = {"item":item,"button":card,"count":count,"category":category}
+ 		card.tooltip_text = item.inspection_note
+ 		card.draw.connect(_draw_stock.bind(key))
++	if not unknown_keys.is_empty() or not unknown_skills.is_empty():
++		_unknown_card()
++		filters[0].disabled = false
+ 	_filter_stock(stock_page if not filters[stock_page].disabled else 0)
+ 	if stock.is_empty():
+ 		var depot := Control.new()
+@@ -727,11 +753,84 @@ func _depot() -> void:
+ 			_label(sheet,Rect2(960+i*126,607,105,41),"%d 币" % Pool.RATES[i],20,Style.QualityInk[i+1])
+ 		_btn(sheet,Rect2(960,703,365,73),"星轨抽取",_open.bind(View.BANNER),true,26)
+ 
++func _unknown_count() -> int:
++	var total := 0
++	for key in unknown_keys:
++		var count = profile.archive.stock.get(key,0)
++		if count is int: total += count
++	return total
++
++func _unknown_card() -> void:
++	var count := _unknown_count()
++	var card := _btn(stock_grid,Rect2(),"",_open_unknown,false,20)
++	card.custom_minimum_size = TileSize
++	_icon(card,preload("res://factory/art/warehouse.svg"),Rect2(16,16,110,78))
++	var top := ("× %d" % count) if count > 0 else ("技能 %d 种" % unknown_skills.size())
++	_label(card,Rect2(121,11,104,44),top,23 if count > 0 else 19,Fog,false,HORIZONTAL_ALIGNMENT_RIGHT)
++	if count > 0 and not unknown_skills.is_empty():
++		_label(card,Rect2(121,52,104,34),"技能 %d 种" % unknown_skills.size(),18,Fog,false,HORIZONTAL_ALIGNMENT_RIGHT)
++	_label(card,Rect2(16,99,225,49),"未知物品包",22,Fog,true)
++	card.tooltip_text = "本版本无法识别，名称按存档原始代码显示，点击查看"
++	var summary := "%d 件" % count
++	if not unknown_skills.is_empty(): summary += "、技能 %d 种" % unknown_skills.size()
++	card.accessibility_name = "未知物品包　" + summary
++	unknown_card = card
++
++func _open_unknown() -> void:
++	unknown_return = view
++	_open(View.UNKNOWN)
++
++func _unknown_page() -> void:
++	var stock: Dictionary = profile.archive.stock
++	var keys: Array[String] = []
++	for key in stock:
++		if key is String and not Profile.is_known_stock_key(key):
++			keys.append(key)
++	keys.sort()
++	var skills: Array = []
++	for id in profile.tapes:
++		if (id is StringName or id is String) and not Skills.NAMES.has(StringName(String(id))):
++			var amount = profile.tapes[id]
++			if amount is int and amount > 0: skills.append([String(id), amount])
++	skills.sort_custom(func(a, b): return a[0] < b[0])
++	_label(sheet,Rect2(83,143,640,68),"未知物品包",31,Gold,true)
++	_label(sheet,Rect2(700,143,680,68),"来自其他版本 · 本版本不可用",22,Fog,false,HORIZONTAL_ALIGNMENT_RIGHT)
++	_panel(Rect2(78,233,1296,583))
++	var scroll := preload("res://factory/touch_scroll.gd").new()
++	scroll.position = Vector2(100,253)
++	scroll.size = Vector2(1252,545)
++	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
++	sheet.add_child(scroll)
++	var rows := VBoxContainer.new()
++	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
++	rows.add_theme_constant_override("separation",10)
++	scroll.add_child(rows)
++	for key in keys:
++		_unknown_row(rows,key,"× %d" % stock[key])
++	if not skills.is_empty():
++		_label(rows,Rect2(0,0,1240,40),"未知技能录像带",22,Gold,true)
++		for entry in skills:
++			_unknown_row(rows,entry[0],"× %d 盘" % entry[1])
++	notice.text = "本版本没有这些物品的资料，因此显示存档中的代码名称。数据仍保留在存档中；回到原版本后可以继续使用。"
++	if keys.is_empty() and skills.is_empty():
++		_label(sheet,Rect2(102,525,1248,54),"没有未知物品或技能",30,White,true,HORIZONTAL_ALIGNMENT_CENTER)
++
++func _unknown_row(rows: VBoxContainer, id: String, amount: String) -> void:
++	var row := Panel.new()
++	row.custom_minimum_size = Vector2(0,70)
++	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
++	row.add_theme_stylebox_override("panel",Style.box(Dark,Color(Fog,.4),0,0,7))
++	rows.add_child(row)
++	_label(row,Rect2(22,0,700,70),id,23,White,true)
++	_label(row,Rect2(730,0,180,70),amount,23,Fog)
++	_label(row,Rect2(920,0,300,70),"本版本不可用",21,Gold,false,HORIZONTAL_ALIGNMENT_RIGHT)
++
+ func _filter_stock(index: int) -> void:
+ 	stock_page = index
+ 	for i in filters.size(): filters[i].set_pressed_no_signal(i == index)
+ 	for entry in cards.values():
+ 		entry.button.visible = index == 0 or entry.category == index
++	if unknown_card: unknown_card.visible = index == 0
+ 	var scroll := stock_grid.get_parent() as ScrollContainer
+ 	scroll.scroll_vertical = 0
+ 	Style.reveal(stock_grid)
 diff --git a/factory/command_panel.gd b/factory/command_panel.gd
+index 97d01e9..7117f53 100644
 --- a/factory/command_panel.gd
 +++ b/factory/command_panel.gd
-@@ -33,6 +33,7 @@
+@@ -33,6 +33,7 @@ var side := Panel.new()
  var bead_view := preload("res://factory/bead_view.gd").new()
  var portrait := Portrait.new()
  var portrait_flip := Button.new()
@@ -9,7 +212,7 @@ diff --git a/factory/command_panel.gd b/factory/command_panel.gd
  var opacity_rail := Control.new()
  var suit_slider := VSlider.new()
  var blindfold_slider := VSlider.new()
-@@ -40,6 +41,22 @@
+@@ -40,6 +41,22 @@ var portrait_facing := Portrait.Facing.AUTO
  var portrait_back_slot: StringName
  var _before_preview_slot: StringName
  var _before_preview_facing := Portrait.Facing.AUTO
@@ -32,7 +235,7 @@ diff --git a/factory/command_panel.gd b/factory/command_panel.gd
  var anatomy := Panel.new()
  var anatomy_list := VBoxContainer.new()
  var worn_grid := preload("res://factory/worn_grid.gd").new()
-@@ -192,15 +209,25 @@
+@@ -192,15 +209,25 @@ func _ready() -> void:
  	_surface(side, Style.Ocean)
  	add_child(portrait)
  	add_child(portrait_flip)
@@ -59,7 +262,7 @@ diff --git a/factory/command_panel.gd b/factory/command_panel.gd
  	status_home = sheet.effects.get_parent()
  	sheet.selection_changed.connect(_sync_selection)
  	sheet.rope_preview_changed.connect(_show_rope_preview)
-@@ -375,6 +402,7 @@
+@@ -375,6 +402,7 @@ func _ready() -> void:
  			_sync_equipment_label()
  	)
  	actor.body.equipment_changed.connect(_equipment_changed)
@@ -67,7 +270,7 @@ diff --git a/factory/command_panel.gd b/factory/command_panel.gd
  	actor.inventory.changed.connect(_refresh_actions)
  	actor.posture_changed.connect(func(_p):
  		_refresh_actions()
-@@ -383,8 +411,14 @@
+@@ -383,8 +411,14 @@ func _ready() -> void:
  	actor.stamina_changed.connect(_sync_endurance)
  	mana.bind(actor)
  	actor.pleasure.value_changed.connect(_sync_pleasure)
@@ -84,7 +287,7 @@ diff --git a/factory/command_panel.gd b/factory/command_panel.gd
  	_sync_endurance()
  	_sync_pleasure()
  	_sync_fall()
-@@ -516,7 +550,7 @@
+@@ -516,7 +550,7 @@ func _equipment_changed() -> void:
  			if actor.body.is_worn(point) and not actor.body.covered_by_tape(point):
  				first_worn = point
  				break
@@ -93,7 +296,7 @@ diff --git a/factory/command_panel.gd b/factory/command_panel.gd
  	# Accessories do not move focus away from a deliberately selected empty site.
  	var fallback: bool = first_worn != &"" and not sheet.displayed_binding(sheet.selected) and not actor.body.binding_at(first_worn).is_accessory
  	if (fallback or (just_suited and actor.body.covered_by_suit(sheet.selected))) and not sheet.backdrop.visible and not sheet.field_read and not actor.casting_equipment_spell():
-@@ -534,16 +568,191 @@
+@@ -534,16 +568,191 @@ func _flip_portrait() -> void:
  	portrait_facing = Portrait.Facing.BACK if portrait.figure.visible else Portrait.Facing.FRONT
  	_sync_portrait()
  
@@ -288,7 +491,7 @@ diff --git a/factory/command_panel.gd b/factory/command_panel.gd
  	if slot != portrait_back_slot:
  		# A temporary fitting must not undo a pinned view of unchanged equipment.
  		if slot == &"rope_upper":
-@@ -561,7 +770,8 @@
+@@ -561,7 +770,8 @@ func _sync_portrait() -> void:
  			portrait_flip.reparent(host, false)
  	_sync_beads()
  	portrait_flip.visible = slot != &"" and not actor.body.miracle_rank
@@ -298,7 +501,7 @@ diff --git a/factory/command_panel.gd b/factory/command_panel.gd
  	var front: bool = portrait.figure.visible and portrait.get_parent() == self and not actor.body.miracle_rank
  	suit_slider.get_parent().visible = front and slot == Binding.SUIT_FRONT
  	blindfold_slider.get_parent().visible = front and portrait.blindfold.visible
-@@ -569,6 +779,9 @@
+@@ -569,6 +779,9 @@ func _sync_portrait() -> void:
  	portrait_flip.text = "看背面" if portrait.figure.visible else "看正面"
  	portrait_flip.tooltip_text = "显示背后立绘" if portrait.figure.visible else "显示正面立绘"
  	portrait_flip.accessibility_name = portrait_flip.tooltip_text
@@ -308,7 +511,7 @@ diff --git a/factory/command_panel.gd b/factory/command_panel.gd
  
  func _sync_selection() -> void:
  	if _shown_slot != sheet.selected:
-@@ -700,6 +913,12 @@
+@@ -700,6 +913,12 @@ func _layout() -> void:
  	var header_width := width - (Playfield.INSPECTOR if Playfield.folded else 0.0)
  	var stats_height := Playfield.HEADER
  	var rail_top := size.y - Playfield.DOCK
@@ -321,7 +524,7 @@ diff --git a/factory/command_panel.gd b/factory/command_panel.gd
  	var has_item: bool = sheet.displayed_binding(sheet.selected) != null and not sheet.backdrop.is_visible_in_tree()
  	var actions_top := 98.0
  	var gear_height := 0.0
-@@ -708,7 +927,7 @@
+@@ -708,7 +927,7 @@ func _layout() -> void:
  	# Let the effects strip absorb changes in the action count. Shortcuts stay under the pointer.
  	if sheet.effects.get_parent() == anatomy_list:
  		sheet.effects.custom_minimum_size.y = 72.0 + MaxGearHeight - gear_height
@@ -330,7 +533,7 @@ diff --git a/factory/command_panel.gd b/factory/command_panel.gd
  	anatomy.visible = not Playfield.folded
  	gear_surface.visible = has_item and not Playfield.folded
  	_place(scene_info, 14, floorf((stats_height - 40) * .5), minf(298,width*0.34), 0)
-@@ -727,12 +946,13 @@
+@@ -727,12 +946,13 @@ func _layout() -> void:
  	_place(meters, meter_x, 7, meter_width, stats_height-14)
  	var column_w := Playfield.INSPECTOR
  	var column_x := size.x - column_w
@@ -346,7 +549,7 @@ diff --git a/factory/command_panel.gd b/factory/command_panel.gd
  		if opacity_rail.visible:
  			# Keep the touch targets inside the portrait without reducing the figure's height.
  			var length := minf(168.0, frame.y * 0.27)
-@@ -741,10 +961,15 @@
+@@ -741,10 +961,15 @@ func _layout() -> void:
  			_place(suit_slider.get_parent(),0,frame.y - length - 22,36,length)
  		if portrait_flip.visible:
  			_place(portrait_flip, width, portrait.get_rect().end.y + bar_h, frame.x, flip_h)
@@ -363,7 +566,7 @@ diff --git a/factory/command_panel.gd b/factory/command_panel.gd
  	portrait.figure.offset_bottom = -12
  	var body_height := gear_top - stats_height
  	_place(anatomy, column_x, stats_height, column_w, body_height)
-@@ -761,7 +986,6 @@
+@@ -761,7 +986,6 @@ func _layout() -> void:
  	var magic_x := 12.0 + motion_w + gap
  	var tech_w := maxf(moves.get_combined_minimum_size().x,roundf(lerpf(144,172,space)))
  	var room_for_bag: float = size.x - magic_x - tech_w - spells.minimum_row_width() - gap*2 - 12
@@ -371,16 +574,17 @@ diff --git a/factory/command_panel.gd b/factory/command_panel.gd
  	var bag_w := maxf(bag_min.x,minf(clampf(size.x * .36,520,612),room_for_bag))
  	var bag_x := size.x - bag_w - 12
  	var tech_x := bag_x - gap - tech_w
-@@ -851,5 +1075,3 @@
+@@ -851,5 +1075,3 @@ func _process(_delta: float) -> void:
  			observed_item = installed
  			last_tool_state = state
  			_refresh_actions()
 -
 -
 diff --git a/factory/escape_report.gd b/factory/escape_report.gd
+index 3ac62a6..cb986a6 100644
 --- a/factory/escape_report.gd
 +++ b/factory/escape_report.gd
-@@ -502,7 +502,9 @@
+@@ -502,7 +502,9 @@ func _draw_reward() -> void:
  	_text(525,166,"角色等级",26,Style.Paper,-1,true)
  	if preview: _text(693,164,"调试预览 · 不保存",17,Style.Quiet,243)
  	elif level > old and saved: _text(734,164,"天赋点 +%d" % (level-old),22,Style.Mint,202)
@@ -392,9 +596,10 @@ diff --git a/factory/escape_report.gd b/factory/escape_report.gd
  		_text(527,252,str(old),52,Style.Quiet)
  		page.draw_line(Vector2(620,234),Vector2(689,234),Style.Edge,2)
 diff --git a/factory/factory.gd b/factory/factory.gd
+index 315e80f..c17d00d 100644
 --- a/factory/factory.gd
 +++ b/factory/factory.gd
-@@ -4,71 +4,71 @@
+@@ -4,71 +4,71 @@ signal hold_notice_changed(message: String)
  signal mana_absorption_started
  signal spell_aim_changed(previous, current)
  
@@ -466,12 +671,11 @@ diff --git a/factory/factory.gd b/factory/factory.gd
 -const LOCKER_INFO := ["储物柜", "左上把手", Detail.LOCKER, "转门"]
 -const OPEN_LOCKER_INFO := ["储物柜", "已打开 · 空", Detail.OPEN_LOCKER, "转门"]
 -const Actor := preload("res://player/player.gd")
--
--@onready var camera: Camera2D = $Player/Camera
 +const LOCKER_INFO: = ["储物柜", "左上把手", Detail.LOCKER, "转门"]
 +const OPEN_LOCKER_INFO: = ["储物柜", "已打开 · 空", Detail.OPEN_LOCKER, "转门"]
 +const Actor: = preload("res://player/player.gd")
-+
+ 
+-@onready var camera: Camera2D = $Player/Camera
 +@onready var camera: Camera2D = $Player / Camera
  @onready var player: Actor = $Player
 -@onready var spell_fx := preload("res://factory/spell_fx.gd").new()
@@ -514,7 +718,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  		aimed_spell = next
  		if next:
  			player.clear_bolt_press()
-@@ -79,45 +79,46 @@
+@@ -79,45 +79,46 @@ var channel: ManaSpring:
  	set(next):
  		channel = next
  		spell_fx.set_spring(next)
@@ -583,7 +787,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	player.actions_interrupted.connect(_interrupt_actions)
  	player.vibration_started.connect(_flash_vibration)
  	player.techniques.strike.connect(_melee_strike)
-@@ -153,9 +154,9 @@
+@@ -153,9 +154,9 @@ func _ready() -> void:
  	player.fall_item_dropped.connect(_drop_item.bind(false, Vector2.INF, Vector2.ZERO, true))
  	player.posture_changed.connect(_cancel_hold.unbind(1))
  	process_physics_priority = 2
@@ -595,7 +799,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  		if result == Actor.Spell.Result.STARTED:
  			_cancel_aim()
  			_cancel_hold()
-@@ -172,9 +173,9 @@
+@@ -172,9 +173,9 @@ func _ready() -> void:
  	get_viewport().size_changed.connect(_fit_camera)
  	_fit_camera()
  
@@ -608,7 +812,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	camera.zoom = Vector2.ONE * (field.size.y / Playfield.ROOM_VIEW_HEIGHT)
  	var bounds: Rect2i = $Floor.view_bounds()
  	camera.limit_left = bounds.position.x
-@@ -185,106 +186,177 @@
+@@ -185,106 +186,177 @@ func _fit_camera() -> void:
  	if _camera_follow_started:
  		camera.force_update_scroll()
  		return
@@ -778,10 +982,9 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  		wave.damage = damage
  		add_child(wave)
 -		wave.launch_wave(player,$Sight,moves.swing_strong)
--		return
--	# Reacquire on each swing, including held punches. Measure reach to the near rim.
 +		wave.launch_wave(player, $Sight, moves.swing_strong)
-+		return
+ 		return
+-	# Reacquire on each swing, including held punches. Measure reach to the near rim.
 +
  	var nearest: PhysicsBody2D
 -	var best := INF
@@ -823,7 +1026,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  		if kick and nearest is Patrol and player.posture == Actor.Posture.STANDING:
  			nearest.take_hit(damage, true, moves.STANDING_KICK_STUN)
  		else:
-@@ -293,9 +365,9 @@
+@@ -293,9 +365,9 @@ func _melee_strike(move: Actor.Techniques.Move, direction: Vector2, reach: float
  		if nearest is Patrol and move == Actor.Techniques.Move.PUNCH and moves.wave_rank >= 2:
  			nearest.push_back(aim * moves.PUSH_DISTANCE * (2.0 if moves.swing_strong else 1.0))
  	elif move == Actor.Techniques.Move.KICK and not ducts.is_empty():
@@ -835,7 +1038,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  		if hit.get("collider") != $Floor:
  			return
  		for vent in ducts:
-@@ -304,17 +376,17 @@
+@@ -304,17 +376,17 @@ func _melee_strike(move: Actor.Techniques.Move, direction: Vector2, reach: float
  				if vent.opened:
  					player.noise_made.emit(Actor.NoiseCue.VENT, vent.global_position)
  				perception.survey_changed.emit()
@@ -858,7 +1061,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	for unit: Patrol in $PatrolEncounter.enemies:
  		if unit.health <= 0 or unit.is_queued_for_deletion(): continue
  		if unit.global_position.distance_to(origin) > DAZZLE_RADIUS: continue
-@@ -322,24 +394,24 @@
+@@ -322,24 +394,24 @@ func _dazzle() -> void:
  		if unit.dazzle(): hits += 1
  		else: immune += 1
  	spell_fx.flash(Actor.Spell.Effect.DAZZLE, origin, DAZZLE_RADIUS)
@@ -869,10 +1072,9 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  
  func _burst_reaches(point: Vector2, target: Vector2) -> bool:
 -	return point.distance_to(target) <= BURST_RADIUS and $RoomSight.clear_between(point,target)
--
--func _burst(point: Vector2) -> void:
 +	return point.distance_to(target) <= BURST_RADIUS and $RoomSight.clear_between(point, target)
-+
+ 
+-func _burst(point: Vector2) -> void:
 +func _burst(point: Vector2) -> void :
  	for arm in capture_arms:
 -		if _burst_reaches(point,arm.global_position): arm.take_hit(12)
@@ -891,15 +1093,14 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	if not Actor.Inventory.is_hand(slot) or not bag.slot_enabled(slot) or bag.handle_slot == slot:
  		return null
  	return bag.item_at(slot) as ShockCapsule
-@@ -347,23 +419,23 @@
+@@ -347,23 +419,23 @@ func _held_capsule() -> ShockCapsule:
  func _throw_allowed(at: Vector2) -> bool:
  	if player.busy_for_action() or player.restraint_controls or player.transfer_destination >= 0 or hold_target or aimed_spell:
  		return false
 -	return player.global_position.distance_to(at) <= ShockCapsule.THROW_REACH[player.body.arm_grade] and $Sight.can_see(at,false,true) and $RoomSight.clear_between(player.global_position,at)
--
--func _sync_throw_button() -> void:
 +	return player.global_position.distance_to(at) <= ShockCapsule.THROW_REACH[player.body.arm_grade] and $Sight.can_see(at, false, true) and $RoomSight.clear_between(player.global_position, at)
-+
+ 
+-func _sync_throw_button() -> void:
 +func _sync_throw_button() -> void :
  	throw_button.visible = $InputDevice.using_touch and _held_capsule() != null
  	throw_button.button_pressed = false
@@ -921,7 +1122,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	aimed_spell = null
  	throw_button.button_pressed = false
  
-@@ -372,21 +444,21 @@
+@@ -372,21 +444,21 @@ func _area_point(screen: Vector2) -> Vector2:
  		return Vector2.INF
  	return get_canvas_transform().affine_inverse() * screen
  
@@ -950,7 +1151,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	elif blink:
  		area_aim.present(player.global_position, at, BLINK_RADIUS, 9.0, player.blink_allowed.is_valid() and player.blink_allowed.call(at))
  	elif burst:
-@@ -395,8 +467,8 @@
+@@ -395,8 +467,8 @@ func _update_area_preview() -> void:
  		var reach: float = ShockCapsule.THROW_REACH[player.body.arm_grade]
  		area_aim.present(player.global_position, at, reach, ShockCapsule.RADIUS, at.is_finite() and _throw_allowed(at))
  
@@ -961,7 +1162,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	_reset_preview()
  	if event.canceled or not point.is_finite():
  		_cancel_aim()
-@@ -405,7 +477,7 @@
+@@ -405,7 +477,7 @@ func _finish_area_drag(event: InputEvent) -> void:
  	elif aimed_spell in [Actor.Talents.BURST, Actor.Talents.BLINK, Actor.Talents.DECOY]:
  		_cast_at(point)
  
@@ -970,7 +1171,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	if aimed_spell == Actor.Talents.REMOTE:
  		for door in openables:
  			if (door.contains_pointer(at) or door.points_at_handle(at)) and lock_visible(door):
-@@ -413,14 +485,14 @@
+@@ -413,14 +485,14 @@ func _cast_at(at: Vector2) -> void:
  				aimed_spell = null
  				return
  		_blocked("请选择视野内的锁")
@@ -987,7 +1188,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	if player.recovery_stage() < Actor.Recovery.ACTION:
  		return _blocked(player.recovery_block(Actor.Recovery.ACTION))
  	if not item or not _throw_allowed(at):
-@@ -432,18 +504,18 @@
+@@ -432,18 +504,18 @@ func _throw_capsule(at: Vector2) -> bool:
  	_launch_capsule(player.global_position, at)
  	return true
  
@@ -1013,7 +1214,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	player.report_action("震荡弹 · " + result, &"info", preload("res://items/shock_capsule.tres"), result)
  
  func spell_lock_in_reach(target: Node2D) -> bool:
-@@ -461,7 +533,7 @@
+@@ -461,7 +533,7 @@ func _gripped_fixture() -> Openable:
  func _spring_in_reach(spring: ManaSpring) -> bool:
  	return spring.reachable(player) and $RoomSight.sees(spring.global_position)
  
@@ -1022,7 +1223,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	for fixture in openables:
  		if fixture.has_handle and not fixture.round_knob:
  			player.corner_sources.append(fixture)
-@@ -469,23 +541,23 @@
+@@ -469,23 +541,23 @@ func _register_contact_sources() -> void:
  func _local_openables() -> Array[Openable]:
  	return openables
  
@@ -1053,7 +1254,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	if is_node_ready():
  		_item_area = area
  
-@@ -494,10 +566,10 @@
+@@ -494,10 +566,10 @@ func cycle_pickup_wheel(event: InputEventMouseButton, scope: Node2D = null) -> b
  		return false
  	return cycle_pickup(-1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1, scope)
  
@@ -1066,7 +1267,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	return _cycle_target(current, step, scope)
  
  func _cycle_target(current: Node2D, step: int, scope: Node2D) -> bool:
-@@ -507,12 +579,12 @@
+@@ -507,12 +579,12 @@ func _cycle_target(current: Node2D, step: int, scope: Node2D) -> bool:
  	_chosen_pickup = pickup_choices[posmod(pickup_choices.find(current) + step, pickup_choices.size())]
  	return true
  
@@ -1081,7 +1282,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	if pointer_world == Vector2.INF:
  		pickup_choices.clear()
  	if player.locked or bed.transferring or player.posture_target >= 0:
-@@ -521,13 +593,13 @@
+@@ -521,13 +593,13 @@ func interaction_target(pointer_world := Vector2.INF, precise := false) -> Node2
  		return null
  	if is_instance_valid(hold_target):
  		return hold_target if pointer_world == Vector2.INF or hold_target.contains_pointer(pointer_world) else null
@@ -1098,7 +1299,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	if pointer_world == Vector2.INF:
  		if _chosen_pickup not in pickup_choices:
  			_chosen_pickup = null
-@@ -535,19 +607,19 @@
+@@ -535,19 +607,19 @@ func interaction_target(pointer_world := Vector2.INF, precise := false) -> Node2
  			return _chosen_pickup
  	return nearest
  
@@ -1117,15 +1318,14 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  		if pointing and not pickup.contains_pointer(pointer_world):
  			continue
 -		if precise and locker and pickup == locker.shelf and not Rect2(pickup.global_position - Vector2(9,9), Vector2(18,18)).has_point(pointer_world):
--			continue
--		var d := origin.distance_squared_to(pickup.global_position)
 +		if precise and locker and pickup == locker.shelf and not Rect2(pickup.global_position - Vector2(9, 9), Vector2(18, 18)).has_point(pointer_world):
-+			continue
+ 			continue
+-		var d := origin.distance_squared_to(pickup.global_position)
 +		var d: = origin.distance_squared_to(pickup.global_position)
  		if remote:
  			if not pickup.item or pickup.concealed() or (pickup is GroundPickup and not pickup.settled):
  				continue
-@@ -555,7 +627,7 @@
+@@ -555,7 +627,7 @@ func nearest_pickup(pointer_world: Vector2, precise: bool, remote := false) -> P
  				continue
  		else:
  			if pickup is GroundPickup:
@@ -1134,7 +1334,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  				if reach > GroundPickup.REACH ** 2 or not pickup.is_visible_in_tree() or pickup.is_queued_for_deletion():
  					continue
  			elif not pickup.item and d >= distance:
-@@ -564,30 +636,30 @@
+@@ -564,30 +636,30 @@ func nearest_pickup(pointer_world: Vector2, precise: bool, remote := false) -> P
  				continue
  		if pickup.item and not pointing:
  			pickup_choices.append(pickup)
@@ -1173,7 +1373,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  		if reach >= distance:
  			continue
  		if pointer_world != Vector2.INF and not spring.contains_pointer(pointer_world):
-@@ -603,7 +675,7 @@
+@@ -603,7 +675,7 @@ func _nearest_interaction(pointer_world: Vector2, precise: bool) -> Node2D:
  
  func _nearest_openable(pointer_world: Vector2, precise: bool) -> Openable:
  	var nearest: Openable
@@ -1182,7 +1382,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	for fixture in _local_openables():
  		if pointer_world != Vector2.INF and not fixture.contains_pointer(pointer_world):
  			continue
-@@ -629,28 +701,28 @@
+@@ -629,28 +701,28 @@ func _door_info(door: Openable) -> Array:
  	if door is AccessDoor:
  		if door.automatic_at(player.global_position):
  			return [door_names[door], "靠近门口，门会自动打开。", Detail.OPEN_DOOR if door.opened else Detail.DOOR, "自动门"]
@@ -1218,7 +1418,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	for site in crevices:
  		if site.in_range(player, best) and $RoomSight.sees(site.global_position):
  			closest = site
-@@ -662,28 +734,28 @@
+@@ -662,28 +734,28 @@ func crevice_for(subject: Variant) -> WallCrevice:
  		return subject
  	return null
  
@@ -1255,7 +1455,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	if locker and subject == locker:
  		if locker.has_lock:
  			return ["储物柜", "已上锁 · " + LOCKER_INFO[1], Detail.LOCKER, "转门"]
-@@ -701,7 +773,7 @@
+@@ -701,7 +773,7 @@ func describe_fixture(subject: Variant, inspect_contents := true) -> Array:
  		return [str(subject.get_meta(&"survey_title", subject.name)), str(subject.get_meta(&"survey_description", "")), -1]
  	return []
  
@@ -1264,7 +1464,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	var subject: Variant = _nearby_fixture(action_target)
  	if action_target is Pickup and action_target.item:
  		perception.observe(action_target.item)
-@@ -713,19 +785,19 @@
+@@ -713,19 +785,19 @@ func fixture_info(action_target: Node2D, with_install_hint := false) -> Array:
  	perception.observe(subject)
  	if subject is Node and subject == locker and locker.opened and locker.shelf.item:
  		perception.observe(locker.shelf.item)
@@ -1292,7 +1492,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	if locker and (action_target == locker or action_target == locker.shelf):
  		return locker
  	for reader: AccessDoor.Reader in [exit_gate.front, exit_gate.back]:
-@@ -740,8 +812,8 @@
+@@ -740,8 +812,8 @@ func _nearby_fixture(action_target: Node2D) -> Variant:
  			if door.panel_distance(point) <= INFO_RANGE:
  				return door
  			continue
@@ -1303,7 +1503,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  		if minf(local.distance_to(edge), player.global_position.distance_to(door.handle_toward(player.global_position))) <= INFO_RANGE:
  			return door
  	if bed.survey_bounds().grow(INFO_RANGE).has_point(point): return bed
-@@ -750,32 +822,32 @@
+@@ -750,32 +822,32 @@ func _nearby_fixture(action_target: Node2D) -> Variant:
  			if not fixture: continue
  			var half: Vector2 = fixture.footprint * 0.5
  			var local: Vector2 = fixture.to_local(point)
@@ -1342,7 +1542,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	if not is_instance_valid(target) or target.is_queued_for_deletion():
  		return -1
  	if target is Pickup:
-@@ -798,14 +870,14 @@
+@@ -798,14 +870,14 @@ func _interaction_item(target: Node2D, slot: int) -> Actor.Item:
  func _relocates(target: Node2D, slot: int) -> bool:
  	return target is Pickup and target.relocates(player, slot)
  
@@ -1361,7 +1561,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  		if Actor.Inventory.is_hand(slot):
  			grade = player.body.arm_grade
  		elif slot == Actor.Inventory.Slot.FEET:
-@@ -815,7 +887,7 @@
+@@ -815,7 +887,7 @@ func _hold_duration(target: Node2D, slot: int, nudge := false) -> float:
  		return HOLD_BASE * player.action_time_factor() if nudge or target is Openable or _relocates(target, slot) else 0.0
  	if slot < 0 or not (nudge or _relocates(target, slot) or player.difficult_interaction(slot)):
  		return 0.0
@@ -1370,7 +1570,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	return (HOLD_BASE + extra * HOLD_PER_BINDING) * player.action_time_factor()
  
  func needs_hold(target: Node2D, slot: int = interaction_slot(target)) -> bool:
-@@ -824,10 +896,10 @@
+@@ -824,10 +896,10 @@ func needs_hold(target: Node2D, slot: int = interaction_slot(target)) -> bool:
  func hold_progress() -> float:
  	if not is_instance_valid(hold_target):
  		return 0.0
@@ -1383,7 +1583,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	if channel:
  		channel = null
  		player.report_action(message, &"info", ManaSpring.Wisp)
-@@ -840,14 +912,14 @@
+@@ -840,14 +912,14 @@ func _interaction_recovery(target: Node2D) -> Actor.Recovery:
  	if target is ManaSpring: return Actor.Recovery.REST if channel == target else Actor.Recovery.CRAWL
  	return Actor.Recovery.ACTION
  
@@ -1401,7 +1601,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  		if stage < Actor.Recovery.ACTION: return _blocked(player.recovery_block(Actor.Recovery.CRAWL if stage == Actor.Recovery.REST else Actor.Recovery.ACTION))
  		return _blocked("附近没有交互目标")
  	player.clear_bolt_press()
-@@ -855,7 +927,7 @@
+@@ -855,7 +927,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false, finger :=
  		if player.inventory.handle_slot >= 0: return _blocked("先松开把手")
  		if not spell_lock_in_reach(target): return _blocked("没有可开的锁")
  		return player.cast_spell(Actor.UNLOCK, &"", target) == Actor.Spell.Result.STARTED
@@ -1410,7 +1610,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	if gripped:
  		if target != gripped:
  			return false
-@@ -864,7 +936,7 @@
+@@ -864,7 +936,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false, finger :=
  		player.action_resolved.emit(true)
  		player.action_reported.emit("你松开了%s" % _handle_name(gripped), &"release")
  		return true
@@ -1419,7 +1619,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	if player.recovery_stage() < required:
  		if source == &"move_to_pointer": return false
  		return _blocked(player.recovery_block(required))
-@@ -873,7 +945,7 @@
+@@ -873,7 +945,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false, finger :=
  			return false
  		if channel == target:
  			_stop_absorption()
@@ -1428,7 +1628,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  			player.voluntary_action.emit()
  			channel = target
  			mana_absorption_started.emit()
-@@ -882,7 +954,7 @@
+@@ -882,7 +954,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false, finger :=
  			return _blocked("魔力已满")
  		player.action_resolved.emit(true)
  		return true
@@ -1437,7 +1637,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	if slot < 0:
  		if target is Openable:
  			if target.has_lock:
-@@ -896,7 +968,7 @@
+@@ -896,7 +968,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false, finger :=
  		return _blocked("够不到，换个位置或姿势")
  	_stop_absorption()
  	if _hold_duration(target, slot, nudge) == 0.0:
@@ -1446,7 +1646,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  		if completed:
  			player.voluntary_action.emit()
  		return completed
-@@ -911,7 +983,7 @@
+@@ -911,7 +983,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false, finger :=
  	hold_notice_changed.emit(_interaction_line(target, slot, _interaction_cue(target, slot, nudge), false))
  	return true
  
@@ -1455,7 +1655,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	_approach_left = 0.0
  	_stop_absorption()
  	if _hold_slot >= 0:
-@@ -927,22 +999,22 @@
+@@ -927,22 +999,22 @@ func _cancel_hold(completed := false) -> void:
  	_held_seconds = 0.0
  	_mouse_drag = Vector2.ZERO
  
@@ -1486,7 +1686,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	if trial.shade.visible:
  		trial._close()
  	if panel.backdrop.visible:
-@@ -950,23 +1022,23 @@
+@@ -950,23 +1022,23 @@ func _interrupt_actions() -> void:
  	elif panel.field_read:
  		panel._cancel_action()
  
@@ -1504,14 +1704,13 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  		return
  	_held_seconds += delta
 -	if _held_seconds + 0.000001 < _hold_duration(hold_target, _hold_slot, _nudging):
--		return
++	if _held_seconds + 1e-06 < _hold_duration(hold_target, _hold_slot, _nudging):
+ 		return
 -	var target := hold_target
 -	var slot := _hold_slot
 -	var source := _hold_source
 -	var displacement := _mouse_drag
 -	var nudge := _nudging
-+	if _held_seconds + 1e-06 < _hold_duration(hold_target, _hold_slot, _nudging):
-+		return
 +	var target: = hold_target
 +	var slot: = _hold_slot
 +	var source: = _hold_source
@@ -1520,7 +1719,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	_cancel_hold(true)
  	if not _finish_interaction(target, slot, source, displacement, nudge):
  		_blocked("操作失败")
-@@ -974,18 +1046,18 @@
+@@ -974,18 +1046,18 @@ func _advance_hold(delta: float) -> void:
  func _handle_name(fixture: Openable) -> String:
  	return "柜门把手" if fixture == locker else "门把手"
  
@@ -1535,11 +1734,10 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  
 -func _report_open(fixture: Openable) -> void:
 -	if player.being_escorted or (not fixture.opened and not fixture.is_gripped()):
--		return
--	# Patrols and automatic readers also open doors without the player holding them.
 +func _report_open(fixture: Openable) -> void :
 +	if player.being_escorted or ( not fixture.opened and not fixture.is_gripped()):
-+		return
+ 		return
+-	# Patrols and automatic readers also open doors without the player holding them.
 +
  	var label: String = door_names.get(fixture, "柜门")
 -	var words := "%s已打开" % label
@@ -1547,7 +1745,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	if fixture.is_gripped():
  		words = ("你打开了%s" if fixture.opened else "你关上了%s") % label
  	player.action_reported.emit(words, &"open")
-@@ -1011,7 +1083,7 @@
+@@ -1011,7 +1083,7 @@ func _interaction_line(target: Node2D, slot: int, cue: StringName, done: bool) -
  			elif slot == Actor.Inventory.Slot.MOUTH: verb = "咬住"
  			subject = _handle_name(target)
  	else:
@@ -1556,7 +1754,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  		subject = item.inventory_label()
  		if cue == &"stow":
  			return ("你把%s放进了墙缝" if done else "你正在把%s放进墙缝") % subject
-@@ -1022,30 +1094,30 @@
+@@ -1022,30 +1094,30 @@ func _interaction_line(target: Node2D, slot: int, cue: StringName, done: bool) -
  		verb = "取回" if cue == &"retrieve" else "拿起"
  	return ("你%s了%s" if done else "你正在尝试%s%s") % [verb, subject]
  
@@ -1597,7 +1795,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  			return true
  		if not _unlock_fixture(target):
  			return false
-@@ -1055,7 +1127,7 @@
+@@ -1055,7 +1127,7 @@ func _finish_interaction(target: Node2D, slot: int, source: StringName, displace
  			return false
  		if source == &"move_to_pointer":
  			player.begin_handle_drag(target.pointer_destination, displacement, target.mouse_swivel)
@@ -1606,7 +1804,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	player.report_action(message, voice_cue, item)
  	player.action_resolved.emit(true)
  	return true
-@@ -1067,47 +1139,47 @@
+@@ -1067,47 +1139,47 @@ func _unlock_fixture(target: Openable) -> bool:
  	spell_fx.flash(Actor.Spell.Effect.UNLOCK, target.handle_toward(player.global_position))
  	return true
  
@@ -1670,7 +1868,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	pickups.erase(ground)
  	_near_pickups.erase(ground)
  	pickup_choices.erase(ground)
-@@ -1115,12 +1187,12 @@
+@@ -1115,12 +1187,12 @@ func _remove_ground(ground: GroundPickup) -> void:
  		_chosen_pickup = null
  
  func _motion_fixtures(motion: Vector2) -> Array[Openable]:
@@ -1686,7 +1884,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  		if fixture == locker or door_names.has(fixture):
  			fixture.push_if_contact(motion, player)
  
-@@ -1134,7 +1206,7 @@
+@@ -1134,7 +1206,7 @@ func _motion_factor(motion: Vector2) -> float:
  			return DOOR_SPEED_FACTOR
  	return 1.0
  
@@ -1695,7 +1893,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	set_process_input(enabled)
  	set_process_unhandled_input(enabled)
  	if not enabled:
-@@ -1144,7 +1216,7 @@
+@@ -1144,7 +1216,7 @@ func set_field_input_enabled(enabled: bool) -> void:
  		_tap_detail = -1
  		_cancel_hold()
  
@@ -1704,7 +1902,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	if what == NOTIFICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
  		_approach_left = 0.0
  		_tap_detail = -1
-@@ -1152,7 +1224,7 @@
+@@ -1152,7 +1224,7 @@ func _notification(what: int) -> void:
  		if _hold_finger >= 0 or not (player and player.menu_paused):
  			_cancel_hold()
  
@@ -1713,7 +1911,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	if _approach_left > 0.0:
  		if event.is_action_released("interact"):
  			_approach_left = 0.0
-@@ -1185,9 +1257,9 @@
+@@ -1185,9 +1257,9 @@ func _input(event: InputEvent) -> void:
  			return
  	if event.device == InputEvent.DEVICE_ID_EMULATION and walk_stick.contacts.has(-1):
  		if event is InputEventMouseMotion:
@@ -1725,7 +1923,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	if event.is_action_released("cast_bolt"):
  		player.release_bolt(&"cast_bolt")
  	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and not event.pressed:
-@@ -1198,7 +1270,7 @@
+@@ -1198,7 +1270,7 @@ func _input(event: InputEvent) -> void:
  		return
  	if _tap_detail >= 0 and event is InputEventMouse:
  		var distance: float = event.position.distance_to(_tap_screen)
@@ -1734,7 +1932,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  		if event is InputEventMouseButton and event.is_action_released("move_to_pointer"):
  			var released_at: Vector2 = get_canvas_transform().affine_inverse() * event.position
  			var moving_target: bool = perception.findings[_tap_detail].key is Patrol
-@@ -1211,10 +1283,10 @@
+@@ -1211,10 +1283,10 @@ func _input(event: InputEvent) -> void:
  	if _hold_finger < 0 and _hold_source != &"" and event.is_action_released(_hold_source):
  		_cancel_hold()
  	elif _hold_source == &"move_to_pointer" and hold_target is Openable and event is InputEventMouseMotion:
@@ -1747,7 +1945,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	var right_click: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed
  	if aimed_spell and (event.is_action_pressed("ui_cancel") or right_click):
  		player.action_reported.emit("取消施放%s" % aimed_spell.resource_name, &"info")
-@@ -1225,7 +1297,7 @@
+@@ -1225,7 +1297,7 @@ func _unhandled_input(event: InputEvent) -> void:
  	if (event is InputEventMouse or extra) and not Playfield.rect(get_viewport_rect().size).has_point(event.position):
  		return
  	if extra or (event is InputEventMouseButton and event.is_action_pressed("move_to_pointer")):
@@ -1756,7 +1954,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  		if not aiming and (extra or event.device == InputEvent.DEVICE_ID_EMULATION) and (throw_button.button_pressed or aimed_spell in [Actor.Talents.BURST, Actor.Talents.BLINK, Actor.Talents.DECOY]):
  			_aim_finger = event.index if extra else -1
  			_aim_screen = event.position
-@@ -1273,7 +1345,7 @@
+@@ -1273,7 +1345,7 @@ func _unhandled_input(event: InputEvent) -> void:
  		else:
  			player.action_resolved.emit(false)
  	elif event.is_action_pressed("interact"):
@@ -1765,7 +1963,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  		if not target and _can_approach() and _moving_to_interact():
  			player.clear_bolt_press()
  			_approach_left = INTERACT_WINDOW + player.approach_delay()
-@@ -1283,8 +1355,8 @@
+@@ -1283,8 +1355,8 @@ func _unhandled_input(event: InputEvent) -> void:
  		else:
  			player.action_resolved.emit(false)
  	elif event is InputEventMouseButton and event.is_action_pressed("move_to_pointer"):
@@ -1776,7 +1974,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  		if held and event.device == InputEvent.DEVICE_ID_EMULATION:
  			_begin_steering(event)
  			get_viewport().set_input_as_handled()
-@@ -1292,7 +1364,7 @@
+@@ -1292,7 +1364,7 @@ func _unhandled_input(event: InputEvent) -> void:
  		if held and try_interact(held, &"move_to_pointer"):
  			get_viewport().set_input_as_handled()
  			return
@@ -1785,7 +1983,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  			get_viewport().set_input_as_handled()
  			return
  		var tag: int = perception.tag_at(event.position)
-@@ -1309,21 +1381,22 @@
+@@ -1309,21 +1381,22 @@ func _unhandled_input(event: InputEvent) -> void:
  			_tap_screen = event.position
  			_tap_time = 0.0
  			if event.device == InputEvent.DEVICE_ID_EMULATION:
@@ -1812,7 +2010,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	_update_area_preview()
  	exit_gate.advance(delta, player)
  	if _approach_left > 0.0:
-@@ -1333,8 +1406,8 @@
+@@ -1333,8 +1406,8 @@ func _physics_process(delta: float) -> void:
  			_stop_absorption()
  		else:
  			channel.absorb(player, delta)
@@ -1823,7 +2021,7 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	if _tap_detail >= 0:
  		_tap_time += delta
  		if _tap_time >= POINTER_HOLD_TIME and walk_stick.contacts.is_empty():
-@@ -1348,16 +1421,16 @@
+@@ -1348,16 +1421,16 @@ func _physics_process(delta: float) -> void:
  	create_tween().set_trans(Tween.TRANS_SINE).tween_property(camera, "offset", Vector2.ZERO, 0.45)
  
  func _moving_to_interact() -> bool:
@@ -1837,17 +2035,16 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  func _can_approach() -> bool:
  	return not (player.locked or player.restraint_controls or player.posture_target >= 0 or bed.transferring
 -			or hold_target or aimed_spell or player.transfer_destination >= 0)
--
--func _advance_approach(delta: float) -> void:
--	# Only the initial empty reach can wait. Never retry a failed interaction.
 +		or hold_target or aimed_spell or player.transfer_destination >= 0)
 +
 +func _advance_approach(delta: float) -> void :
-+
+ 
+-func _advance_approach(delta: float) -> void:
+-	# Only the initial empty reach can wait. Never retry a failed interaction.
  	if not Input.is_action_pressed("interact") or not _can_approach():
  		_approach_left = 0.0
  		return
-@@ -1368,7 +1441,7 @@
+@@ -1368,7 +1441,7 @@ func _advance_approach(delta: float) -> void:
  		if player.step.active:
  			_approach_left = INTERACT_WINDOW
  	_approach_left -= delta
@@ -1857,9 +2054,10 @@ diff --git a/factory/factory.gd b/factory/factory.gd
  	_approach_left = 0.0
  	if not try_interact(target, &"interact"):
 diff --git a/factory/foot_placement.gd b/factory/foot_placement.gd
+index 54c4fda..487a8cc 100644
 --- a/factory/foot_placement.gd
 +++ b/factory/foot_placement.gd
-@@ -23,7 +23,7 @@
+@@ -23,7 +23,7 @@ func present(item, player) -> void:
  		_icon = Sprite2D.new()
  		add_child(_icon)
  	_player = player
@@ -1869,9 +2067,10 @@ diff --git a/factory/foot_placement.gd b/factory/foot_placement.gd
  	_icon.texture = item.icon
  	_elapsed = 0.0
 diff --git a/factory/hook_trial.gd b/factory/hook_trial.gd
+index 6661631..f5a38be 100644
 --- a/factory/hook_trial.gd
 +++ b/factory/hook_trial.gd
-@@ -131,6 +131,7 @@
+@@ -131,6 +131,7 @@ func begin(player, source) -> bool:
  	actor.external_qte_release = _release_controls
  	actor.actions_interrupted.connect(_close)
  	actor.body.equipment_changed.connect(_refresh_portrait)
@@ -1879,7 +2078,7 @@ diff --git a/factory/hook_trial.gd b/factory/hook_trial.gd
  	return true
  
  func _place_entry(offset: Vector2, velocity: Vector2, inward: Vector2) -> void:
-@@ -154,14 +155,15 @@
+@@ -154,14 +155,15 @@ func _refresh_portrait() -> void:
  			reference_slot in Hook.Binding.ARM_HOOKS and (actor.body.covered_for_tools(reference_slot) or actor.body.cuffed_wrist(reference_item))):
  		_close()
  		return
@@ -1899,9 +2098,10 @@ diff --git a/factory/hook_trial.gd b/factory/hook_trial.gd
  	var local := Transform2D.IDENTITY
  	var prayer := portrait != null and portrait.prayer_back != null and portrait.prayer_back.visible
 diff --git a/factory/inventory_bar.gd b/factory/inventory_bar.gd
+index 08c90b7..ff52b3d 100644
 --- a/factory/inventory_bar.gd
 +++ b/factory/inventory_bar.gd
-@@ -34,6 +34,7 @@
+@@ -34,6 +34,7 @@ var _discard_slot := -1
  var equip := Button.new()
  var storage := HBoxContainer.new()
  var storage_grid := VBoxContainer.new()
@@ -1909,7 +2109,7 @@ diff --git a/factory/inventory_bar.gd b/factory/inventory_bar.gd
  var pocket_row := HBoxContainer.new()
  var thigh_row := HBoxContainer.new()
  var storage_key := Control.new()
-@@ -178,7 +179,11 @@
+@@ -178,7 +179,11 @@ func _ready() -> void:
  	add_child(row)
  	row.add_theme_constant_override("separation", 4)
  	row.add_child(manipulate)
@@ -1921,7 +2121,7 @@ diff --git a/factory/inventory_bar.gd b/factory/inventory_bar.gd
  	for state in ["normal","hover","pressed","hover_pressed","disabled"]:
  		shortcut.get_theme_stylebox(state).content_margin_top = 48
  	shortcut.accessibility_name = "切换道具栏"
-@@ -193,6 +198,7 @@
+@@ -193,6 +198,7 @@ func _ready() -> void:
  		button.toggle_mode = true
  		button.focus_mode = Control.FOCUS_NONE
  		button.custom_minimum_size = Vector2(64, Face.CommandHeight)
@@ -1929,7 +2129,7 @@ diff --git a/factory/inventory_bar.gd b/factory/inventory_bar.gd
  		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
  		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
  		button.add_theme_stylebox_override("normal",SlotPlate.new())
-@@ -223,7 +229,13 @@
+@@ -223,7 +229,13 @@ func _ready() -> void:
  	storage_key.draw.connect(_draw_storage_key)
  	storage.add_child(storage_key)
  	storage_grid.add_theme_constant_override("separation", StorageGap)
@@ -1944,7 +2144,7 @@ diff --git a/factory/inventory_bar.gd b/factory/inventory_bar.gd
  		line.size_flags_vertical = Control.SIZE_EXPAND_FILL
  		line.add_theme_constant_override("separation", StorageGap)
  		storage_grid.add_child(line)
-@@ -243,7 +255,7 @@
+@@ -243,7 +255,7 @@ func _ready() -> void:
  			pocket.pressed.connect(_thigh_pressed.bind(slot))
  		else:
  			pocket.pressed.connect(_pocket_pressed.bind(slot))
@@ -1953,7 +2153,7 @@ diff --git a/factory/inventory_bar.gd b/factory/inventory_bar.gd
  		line.add_child(pocket)
  		pocket.set_drag_forwarding(_begin_drag.bind(pocket, slot), Callable(), Callable())
  		pocket.gui_input.connect(_slot_input.bind(slot))
-@@ -464,10 +476,15 @@
+@@ -464,10 +476,15 @@ func _draw_storage_key() -> void:
  	var magic := buttons[Inventory.Slot.size()].visible
  	var thigh := buttons[Inventory.THIGH_START].visible
  	var both := magic and thigh
@@ -1971,7 +2171,7 @@ diff --git a/factory/inventory_bar.gd b/factory/inventory_bar.gd
  		var mid := Vector2(storage_key.size.x*.5,roundf(top+h*.5))
  		var color := Style.Gold if leg else Face.Night.Violet
  		storage_key.draw_rect(Rect2(0,top,storage_key.size.x,h),Color(color,.10))
-@@ -588,7 +605,11 @@
+@@ -588,7 +605,11 @@ func _refresh() -> void:
  			icon.offset_bottom = 57
  	item_row.queue_redraw()
  	var thigh := player.body.thigh_storage_site() != &""
@@ -1983,7 +2183,7 @@ diff --git a/factory/inventory_bar.gd b/factory/inventory_bar.gd
  	var labels := PackedStringArray(["空间背包 · 存取 %d 魔力" % Actor.POCKET_COST])
  	if thigh: labels.append("大腿根" if player.body.arm_grade <= 1 else "大腿根 · 双手受限")
  	storage_key.tooltip_text = "\n".join(labels)
-@@ -604,7 +625,7 @@
+@@ -604,7 +625,7 @@ func _refresh() -> void:
  		var plate: StyleBox = quality_plates[face.rarity] if face else empty_plates[i-Inventory.Slot.size()]
  		if buttons[i].get_theme_stylebox("normal") != plate:
  			buttons[i].add_theme_stylebox_override("normal",plate)
@@ -1993,9 +2193,10 @@ diff --git a/factory/inventory_bar.gd b/factory/inventory_bar.gd
  		buttons[i].queue_redraw()
  		var summary := item.stack_summary() if item else ""
 diff --git a/factory/pause_menu.gd b/factory/pause_menu.gd
+index 582d6fd..598f779 100644
 --- a/factory/pause_menu.gd
 +++ b/factory/pause_menu.gd
-@@ -6,7 +6,6 @@
+@@ -6,7 +6,6 @@ const Night := preload("res://factory/night_ui.gd")
  const Style := preload("res://factory/interface_finish.gd")
  const Device := preload("res://factory/input_device.gd")
  const AudioMenu := preload("res://factory/audio_menu.gd")
@@ -2003,7 +2204,7 @@ diff --git a/factory/pause_menu.gd b/factory/pause_menu.gd
  const SaveMenu := preload("res://factory/save_menu.gd")
  const Binding := preload("res://player/restraint.gd")
  const RopePage := preload("res://factory/upper_rope_console.gd")
-@@ -31,6 +30,7 @@
+@@ -31,6 +30,7 @@ var term_button := Button.new()
  var save_button := Button.new()
  var load_button := Button.new()
  var open_console: Button
@@ -2011,7 +2212,7 @@ diff --git a/factory/pause_menu.gd b/factory/pause_menu.gd
  var abandon := Button.new()
  var confirmation := VBoxContainer.new()
  var cancel_abandon := Button.new()
-@@ -50,6 +50,7 @@
+@@ -50,6 +50,7 @@ var egg_buttons: Dictionary[StringName, Button] = {}
  var prior_focus: Control
  var paused_trial: Control
  var prior_pause := false
@@ -2019,7 +2220,7 @@ diff --git a/factory/pause_menu.gd b/factory/pause_menu.gd
  
  func _ready() -> void:
  	process_mode = Node.PROCESS_MODE_ALWAYS
-@@ -120,10 +121,6 @@
+@@ -120,10 +121,6 @@ func _ready() -> void:
  	if Terms.active or hud.factory.initial_alert: _add_action(commands,term_button,"收押条例　危险值 %d"%Terms.effective(Terms.danger+Terms.alert_points(hud.factory.initial_alert),hud.factory.hardcore),_show_terms)
  	else: term_button.free()
  	catalog.draw.connect(func(): Style.draw_book(catalog, Vector2(23, catalog.size.y * .5)))
@@ -2030,7 +2231,7 @@ diff --git a/factory/pause_menu.gd b/factory/pause_menu.gd
  	var audio := Button.new()
  	audio.name = "Audio"
  	_add_action(home, audio, "设置", _open_audio.bind(audio))
-@@ -147,6 +144,16 @@
+@@ -147,6 +144,16 @@ func _ready() -> void:
  		setting.custom_minimum_size.y = 56
  		Night.action(setting)
  	switch.changed.connect(func(enabled: bool): hud.player.marker.use_pixels(enabled))
@@ -2047,11 +2248,10 @@ diff --git a/factory/pause_menu.gd b/factory/pause_menu.gd
  	column.add_child(confirmation)
  	confirmation.hide()
  	confirmation.add_theme_constant_override("separation",14)
-@@ -182,6 +189,62 @@
- 	button.pressed.connect(action)
+@@ -183,6 +190,62 @@ func _add_action(parent: Container, button: Button, caption: String, action: Cal
  	Device.bind_menu_accept(button)
  	parent.add_child(button)
-+
+ 
 +func _style_moonlight_entry(button: Button) -> void:
 +	var states := [
 +		[Color("#221c3a"), Color("#dab66c")],
@@ -2107,10 +2307,11 @@ diff --git a/factory/pause_menu.gd b/factory/pause_menu.gd
 +		Style.reveal(panel)
 +		if resume != null and is_instance_valid(resume):
 +			resume.grab_focus()
- 
++
  func _mount_console(column: VBoxContainer, header: HBoxContainer) -> void:
  	console = TabContainer.new()
-@@ -539,12 +602,6 @@
+ 	practice = Button.new()
+@@ -539,12 +602,6 @@ func _open_guide() -> void:
  	panel.hide()
  	add_child(guide)
  
@@ -2123,7 +2324,7 @@ diff --git a/factory/pause_menu.gd b/factory/pause_menu.gd
  func _open_audio(origin: Button) -> void:
  	panel.hide()
  	var menu := AudioMenu.new()
-@@ -648,6 +705,21 @@
+@@ -648,6 +705,21 @@ func _open(trial: Control) -> bool:
  	return true
  
  func _input(event: InputEvent) -> void:
@@ -2146,9 +2347,10 @@ diff --git a/factory/pause_menu.gd b/factory/pause_menu.gd
  	if spread.is_visible_in_tree() and event is InputEventKey and event.pressed and not event.echo and not event.get_modifiers_mask() and event.keycode in [KEY_F5,KEY_F9]:
  		get_viewport().set_input_as_handled()
 diff --git a/factory/portrait_panel.gd b/factory/portrait_panel.gd
+index ab25b99..b40f47c 100644
 --- a/factory/portrait_panel.gd
 +++ b/factory/portrait_panel.gd
-@@ -15,6 +15,7 @@
+@@ -15,6 +15,7 @@ const SuitIIArt := preload("res://factory/art/hero_latex_suit_ii.png")
  const SuitArt := preload("res://factory/art/hero_latex_suit.png")
  const SuitBack := preload("res://factory/art/hero_latex_suit_back.png")
  const BaseArt := preload("res://factory/art/hero_base.png")
@@ -2156,7 +2358,7 @@ diff --git a/factory/portrait_panel.gd b/factory/portrait_panel.gd
  const UnboundArt := preload("res://factory/art/hero_unbound.png")
  const MarkLayers := preload("res://factory/art/portrait_mark.tres")
  const Layers := preload("res://factory/art/portrait_layers.tres")
-@@ -99,6 +100,10 @@
+@@ -99,6 +100,10 @@ var expression_tier := 0
  var framed := true
  const EggAtlas := preload("res://factory/art/portrait_eggs.png")
  static var egg_frames := {}
@@ -2167,7 +2369,7 @@ diff --git a/factory/portrait_panel.gd b/factory/portrait_panel.gd
  var egg_material := ShaderMaterial.new()
  var insert_layer := StandingLayer.new()
  var insert_material := ShaderMaterial.new()
-@@ -230,7 +235,15 @@
+@@ -230,7 +235,15 @@ func _ready() -> void:
  	_sync_eyes()
  
  static func _uses_unbound_art(body: Body) -> bool:
@@ -2184,7 +2386,7 @@ diff --git a/factory/portrait_panel.gd b/factory/portrait_panel.gd
  
  static func back_slot(body: Body, rope: UpperRope = null) -> StringName:
  	if body.sealed_suit: return &""
-@@ -427,12 +440,14 @@
+@@ -427,12 +440,14 @@ func show_equipment(body: Body, rope: UpperRope = null) -> void:
  	# The complete pose stays until the last piece comes off. The optional
  	# chest plate follows its binding even when only one front anchor is lost.
  	var chest_item := body.binding_at(body.chest_belt_slot())
@@ -2202,7 +2404,7 @@ diff --git a/factory/portrait_panel.gd b/factory/portrait_panel.gd
  		upper_rope.from_equipment = true
  	suit_actor = body.get_parent() if has_suit or upper_rope else null
  	if not suit_actor:
-@@ -565,11 +580,32 @@
+@@ -565,11 +580,32 @@ func show_equipment(body: Body, rope: UpperRope = null) -> void:
  	arms.texture = _belt_frame(Layers, &"arms", grade - 1, arm_belt) if grade > 0 else null
  	chest.texture = _belt_frame(ChestLayers, &"chest", int(full), chest_item) if chest_item and chest_item.kind == Body.Binding.Kind.BELT else null
  	if upper_rope:
@@ -2238,11 +2440,10 @@ diff --git a/factory/portrait_panel.gd b/factory/portrait_panel.gd
  	ring_motor = body.motor if show_rings else null
  	covered_ring = null if show_rings else body.motor
  	_sync_covered_waves()
-@@ -767,6 +803,100 @@
- 	if binding and binding.navy:
+@@ -768,6 +804,100 @@ func _belt_frame(sheet: SpriteFrames, animation: StringName, frame: int, binding
  		return NavyLayers.get_frame_texture(animation, frame)
  	return sheet.get_frame_texture(animation + "_black" if binding and binding.advanced else animation, frame)
-+
+ 
 +static func _rgba_image(texture: Texture2D) -> Image:
 +	if texture == null: return null
 +	var image := texture.get_image()
@@ -2336,13 +2537,15 @@ diff --git a/factory/portrait_panel.gd b/factory/portrait_panel.gd
 +	plate.margin = Rect2(Vector2(origin), StandingLayer.CANVAS - Vector2(region.size))
 +	chest_belt_overlays[key] = plate
 +	return plate
- 
++
  func refresh_expression(body: Body) -> void:
  	var actor := body.get_parent()
+ 	mark.visible = actor != null and figure.texture not in [SuitArt,SuitIIArt] and actor.pleasure.marked
 diff --git a/factory/run_state.gd b/factory/run_state.gd
+index 84bc3d0..0fa8259 100644
 --- a/factory/run_state.gd
 +++ b/factory/run_state.gd
-@@ -74,7 +74,9 @@
+@@ -74,7 +74,9 @@ static func capture(stage) -> Dictionary:
  		"terms":Terms.active,"term_progress":Terms.counters,"initial_alert":stage.initial_alert,"run_seconds":stage.run_seconds,"primary_family":p.body.primary_family,"binding_revision":Slots.BINDING_REVISION,
  		"room":stage.get_node("Floor").location_at(p.position),"seed":stage.run_seed,"vault_seed":stage.vault_seed,"prior":stage.prior_duct,"layout_revision":stage.layout_revision,
  		"build":{"skill_revision":Slots.SKILL_REVISION,"extra_slots":p.build.extra_slots,"extra_spell_slots":p.build.extra_spell_slots,"skills":p.build.skills.duplicate(),"points":p.build.points,"exchanged":p.build.exchanged,"sensitivity":p.build.sensitivity,"spells":[]}}
@@ -2353,7 +2556,7 @@ diff --git a/factory/run_state.gd b/factory/run_state.gd
  	if Terms.rank(K9Save.K.KEY):
  		data.k9 = {"version": K9Save.VERSION, "prone": p.get_meta(&"k9_prone", false), "ack": p.get_meta(&"k9_ack", false)}
  	# Keep the active rank with the run so a saved finale can resume independently.
-@@ -175,8 +177,9 @@
+@@ -175,8 +177,9 @@ static func prepare(stage) -> void:
  	var data: Dictionary = tree.get_meta(Slots.PENDING)
  	tree.remove_meta(Slots.PENDING)
  	# Resumed runs always credit the profile that created them.
@@ -2366,9 +2569,10 @@ diff --git a/factory/run_state.gd b/factory/run_state.gd
  	Terms.install(data.get("terms",{}),data.get("term_progress",{}))
  	stage.run_seconds = data.get("run_seconds", 0.0)
 diff --git a/factory/save_menu.gd b/factory/save_menu.gd
+index 54f4fac..8f3ff56 100644
 --- a/factory/save_menu.gd
 +++ b/factory/save_menu.gd
-@@ -294,7 +294,9 @@
+@@ -294,7 +294,9 @@ func _draw_tab(index: int) -> void:
  
  func _slot_flags(record: Dictionary) -> String:
  	var flags := PackedStringArray()
@@ -2379,7 +2583,7 @@ diff --git a/factory/save_menu.gd b/factory/save_menu.gd
  	if record.data.debug: flags.append("调试")
  	if record.get("backup",false): flags.append("备份")
  	return " · ".join(flags)
-@@ -307,6 +309,7 @@
+@@ -307,6 +309,7 @@ func _set_slot(i: int, record: Dictionary) -> void:
  		var duration := "%02d:%02d:%02d" % [seconds/3600,seconds/60%60,seconds%60] if data.has("run_seconds") else ""
  		record.data = {"time":data.time, "room":data.room, "debug":data.debug, "duration":duration, "alert":data.shift.alert}
  		if data.get("preset",false): record.data.preset = true
@@ -2388,9 +2592,10 @@ diff --git a/factory/save_menu.gd b/factory/save_menu.gd
  	var caption: String = record.get("error","空存档")
  	if record.has("data"):
 diff --git a/factory/save_slots.gd b/factory/save_slots.gd
+index 45b9c17..84a7777 100644
 --- a/factory/save_slots.gd
 +++ b/factory/save_slots.gd
-@@ -188,6 +188,7 @@
+@@ -188,6 +188,7 @@ static func _valid_bindings(section: Dictionary, rows: Variant, detached := fals
  
  static func _can_restore(data: Dictionary) -> bool:
  	if not data.get("preset",false) is bool: return false
@@ -2398,7 +2603,7 @@ diff --git a/factory/save_slots.gd b/factory/save_slots.gd
  	if data.has("vault_seed") and (not data.vault_seed is int or data.vault_seed < 0): return false
  	var revision: Variant = data.get("binding_revision",1)
  	if not revision is int or revision < 1 or revision > BINDING_REVISION: return false
-@@ -348,9 +349,9 @@
+@@ -348,9 +349,9 @@ static func _can_restore(data: Dictionary) -> bool:
  		return false
  	if not items.held is Array or items.held.size() != 4 or not items.pockets is Array:
  		return false
@@ -2412,9 +2617,10 @@ diff --git a/factory/save_slots.gd b/factory/save_slots.gd
  	for row in items.records:
  		if not row is Array or row.size() < 8: return false
 diff --git a/factory/struggle_trial.gd b/factory/struggle_trial.gd
+index 9b47034..9e85375 100644
 --- a/factory/struggle_trial.gd
 +++ b/factory/struggle_trial.gd
-@@ -446,7 +446,7 @@
+@@ -446,7 +446,7 @@ func _show_modal(slot: StringName = &"") -> void:
  		get_tree().paused = true
  	inspector.hide()
  	target_slot = slot if live else inspector.selected
@@ -2423,15 +2629,16 @@ diff --git a/factory/struggle_trial.gd b/factory/struggle_trial.gd
  	shade.show()
  	if not _switching_round:
  		if _entry_tween and _entry_tween.is_valid():
-@@ -1095,4 +1095,3 @@
+@@ -1095,4 +1095,3 @@ func _advance_round(delta: float) -> void:
  		_finish_round()
  	if round_state.phase != Round.Phase.READY:
  		board.queue_redraw()
 -
 diff --git a/factory/talent_menu.gd b/factory/talent_menu.gd
+index e0e2794..4a8001a 100644
 --- a/factory/talent_menu.gd
 +++ b/factory/talent_menu.gd
-@@ -228,7 +228,7 @@
+@@ -228,7 +228,7 @@ func _open_presets() -> void:
  	preset_panel.set_anchors_and_offsets_preset(PRESET_CENTER,PRESET_MODE_KEEP_SIZE)
  	move_child(page_tabs,-1)
  	preset_panel.draw.connect(_draw_presets)
@@ -2441,6 +2648,7 @@ diff --git a/factory/talent_menu.gd b/factory/talent_menu.gd
  	_label(preset_panel,Rect2(976,115,280,60),"当前配点",25,Art.Jade)
  	preset_list = PresetList.new()
 diff --git a/factory/title_screen.gd b/factory/title_screen.gd
+index 9a388b3..5b89ff7 100644
 --- a/factory/title_screen.gd
 +++ b/factory/title_screen.gd
 @@ -1,66 +1,65 @@
@@ -2542,19 +2750,17 @@ diff --git a/factory/title_screen.gd b/factory/title_screen.gd
 -@onready var debug_button: Button = $Menu/Actions/Debug
 -@onready var abilities: Button = $Menu/Actions/Abilities
 -@onready var exit_button: Button = $Menu/Exit
--
--const Loot := preload("res://factory_loot.gd")
--const Alert := preload("res://factory/alert_rules.gd")
--
--func _ready() -> void:
 +@onready var start_button: Button = $Menu / Actions / Start
 +@onready var debug_button: Button = $Menu / Actions / Debug
 +@onready var abilities: Button = $Menu / Actions / Abilities
 +@onready var exit_button: Button = $Menu / Exit
-+
+ 
+-const Loot := preload("res://factory_loot.gd")
+-const Alert := preload("res://factory/alert_rules.gd")
 +const Loot: = preload("res://factory_loot.gd")
 +const Alert: = preload("res://factory/alert_rules.gd")
-+
+ 
+-func _ready() -> void:
 +func _ready() -> void :
  	Terms.install()
  	AudioMenu.Mix.route(&"Master")
@@ -2563,7 +2769,7 @@ diff --git a/factory/title_screen.gd b/factory/title_screen.gd
  	character.texture = Portrait
  	character.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
  	character.flip_h = true
-@@ -72,113 +71,110 @@
+@@ -72,113 +71,110 @@ func _ready() -> void:
  	_layout_cover()
  	$Menu.draw.connect(_draw_menu)
  	_add_comet()
@@ -2600,9 +2806,8 @@ diff --git a/factory/title_screen.gd b/factory/title_screen.gd
 -	var pairing := _appearance_button("DevicePair",128)
 -	DeviceMenu.bind_entry(pairing)
 -	pairing.pressed.connect(_open_pairing.bind(pairing))
--
+ 
 -	var load_button := Button.new()
-+
 +	var load_button: = Button.new()
  	load_button.name = "Load"
  	load_button.text = "读档"
@@ -2693,10 +2898,9 @@ diff --git a/factory/title_screen.gd b/factory/title_screen.gd
 +	hardcore.toggled.connect( func(enabled: bool):
  		_refresh_alert()
 -		rule.add_theme_color_override("font_color",Finish.Gold if enabled else Finish.Quiet)
--	)
--	number.value_changed.connect(func(amount:float):
 +		rule.add_theme_color_override("font_color", Finish.Gold if enabled else Finish.Quiet)
-+	)
+ 	)
+-	number.value_changed.connect(func(amount:float):
 +	number.value_changed.connect( func(amount: float):
  		Alert.initial = int(amount)
 -		var tier := Alert.tier_for(Alert.initial)
@@ -2711,21 +2915,19 @@ diff --git a/factory/title_screen.gd b/factory/title_screen.gd
 +		bonus.add_theme_color_override("font_color", Finish.Gold if amount > 0 else Finish.Quiet)
  		level.text = Alert.NAMES[tier]
 -		level.add_theme_color_override("font_color",Strip.Tones[tier])
--	)
++		level.add_theme_color_override("font_color", Strip.Tones[tier])
+ 	)
 -	var last: Dictionary = presets.entries.get(Presets.LAST,{})
 -	draft = last.get("selected",{}).duplicate()
 -	number.set_value_no_signal(last.get("alert",0))
-+		level.add_theme_color_override("font_color", Strip.Tones[tier])
-+	)
 +	var last: Dictionary = presets.entries.get(Presets.LAST, {})
 +	draft = last.get("selected", {}).duplicate()
 +	number.set_value_no_signal(last.get("alert", 0))
  	number.value_changed.emit(number.value)
 -	hardcore.button_pressed = last.get("hardcore",false)
--
--	start_button.get_node("Arrow").add_theme_color_override("font_color",Finish.Ink)
 +	hardcore.button_pressed = last.get("hardcore", false)
-+
+ 
+-	start_button.get_node("Arrow").add_theme_color_override("font_color",Finish.Ink)
 +	start_button.get_node("Arrow").add_theme_color_override("font_color", Finish.Ink)
  	_style_button(start_button, true)
 -	load_button.size = Vector2(126,72)
@@ -2736,7 +2938,7 @@ diff --git a/factory/title_screen.gd b/factory/title_screen.gd
  		_style_button(debug_button, false)
  		debug_button.add_theme_color_override("font_color", Finish.Quiet)
  		debug_button.pressed.connect(_launch.bind(DebugScene))
-@@ -186,146 +182,167 @@
+@@ -186,146 +182,167 @@ func _ready() -> void:
  		debug_button.free()
  		debug_button = null
  	exit_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
@@ -2767,8 +2969,6 @@ diff --git a/factory/title_screen.gd b/factory/title_screen.gd
 -		var ink := Color("#ffb7c7") if exit_button.is_hovered() else Finish.Quiet
 -		exit_button.draw_arc(c,11,-1,PI+1,36,ink,2,true)
 -		exit_button.draw_line(c+Vector2(0,-14),c,ink,2,true)
--	)
--	var audio := Button.new()
 +	exit_button.size = Vector2(54, 50)
 +	_style_button(exit_button, false)
 +	exit_button.draw.connect( func():
@@ -2776,7 +2976,8 @@ diff --git a/factory/title_screen.gd b/factory/title_screen.gd
 +		var ink: = Color("#ffb7c7") if exit_button.is_hovered() else Finish.Quiet
 +		exit_button.draw_arc(c, 11, -1, PI + 1, 36, ink, 2, true)
 +		exit_button.draw_line(c + Vector2(0, -14), c, ink, 2, true)
-+	)
+ 	)
+-	var audio := Button.new()
 +	var audio: = Button.new()
  	audio.name = "Audio"
  	audio.tooltip_text = "音量、按键与画面设置"
@@ -2968,14 +3169,13 @@ diff --git a/factory/title_screen.gd b/factory/title_screen.gd
 -			var label := tr("硬核") if medal_hard else tr("普通模式")
 -			var caption := "%s  %d" % [label,best] if best or medal_hard else tr("徽章")
 -			button.draw_string(Medals.Body,Vector2(0,101),caption,HORIZONTAL_ALIGNMENT_CENTER,144,20,Night.Gold)
--	)
--	button.pressed.connect(func():
 +			Medals.Art.paint(button, at, 90, 0)
 +			var best: = medal_profile.best_danger(medal_hard)
 +			var label: = tr("硬核") if medal_hard else tr("普通模式")
 +			var caption: = "%s  %d" % [label, best] if best or medal_hard else tr("徽章")
 +			button.draw_string(Medals.Body, Vector2(0, 101), caption, HORIZONTAL_ALIGNMENT_CENTER, 144, 20, Night.Gold)
-+	)
+ 	)
+-	button.pressed.connect(func():
 +	button.pressed.connect( func():
  		$Menu.hide()
 -		var menu := Medals.new()
@@ -2988,7 +3188,7 @@ diff --git a/factory/title_screen.gd b/factory/title_screen.gd
  			$Menu.show()
  			button.grab_focus()
  		)
-@@ -333,167 +350,195 @@
+@@ -333,167 +350,195 @@ func _add_medal(profile: Build.Progress) -> void:
  	)
  	$Menu.add_child(button)
  
@@ -3114,13 +3314,12 @@ diff --git a/factory/title_screen.gd b/factory/title_screen.gd
 -	var label := tr("硬核模式") if hardcore.button_pressed else tr("初始警戒")
 -	alert_button.text = "%s　%d" % [label,Alert.initial]
 -	alert_button.add_theme_color_override("font_color",Night.Gold if hardcore.button_pressed else Finish.Print)
--
--func _show_alert(open: bool) -> void:
 +func _refresh_alert() -> void :
 +	var label: = tr("硬核模式") if hardcore.button_pressed else tr("初始警戒")
 +	alert_button.text = "%s　%d" % [label, Alert.initial]
 +	alert_button.add_theme_color_override("font_color", Night.Gold if hardcore.button_pressed else Finish.Print)
-+
+ 
+-func _show_alert(open: bool) -> void:
 +func _show_alert(open: bool) -> void :
  	alert_button.set_pressed_no_signal(open)
  	for control in alert_controls: control.visible = open
@@ -3252,10 +3451,9 @@ diff --git a/factory/title_screen.gd b/factory/title_screen.gd
  	credits_view.hide()
  	$Menu.show()
 -	$Menu/Credits.grab_focus()
--
--func _input(event: InputEvent) -> void:
 +	$Menu / Credits.grab_focus()
-+
+ 
+-func _input(event: InputEvent) -> void:
 +func _input(event: InputEvent) -> void :
  	if not credits_view.visible and not ($Menu.visible and (back_button.visible or alert_button.button_pressed)): return
  	var secondary: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT
@@ -3264,27 +3462,26 @@ diff --git a/factory/title_screen.gd b/factory/title_screen.gd
  	var cancel: bool = event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_B
  	if secondary or cancel or event.is_action_pressed("ui_cancel"):
  		get_viewport().set_input_as_handled()
-@@ -503,25 +548,25 @@
+@@ -503,25 +548,25 @@ func _input(event: InputEvent) -> void:
  			_show_alert(false)
  			alert_button.grab_focus()
  
 -func _refresh_bonus() -> void:
 -	var rates := Loot.media_bonus(Alert.initial)
 -	$Menu/MediaBonus.text = tr("资料与录像带　罕见 +%s%%　稀有 +%s%%") % [String.num(rates.x / 100.0,2),String.num(rates.y / 100.0,2)]
--
--func _fit_captions() -> void:
--	$Menu/Profile.text = "%s    Lv.%d" % [tr("预设档" if Build.Progress.active_preset else "个人档"),profile_level]
--	# The drawn symbols reserve space even when a translated label is longer.
--	for button: Button in [start_button,abilities,$Menu/Load,$Menu/Audio,$Menu/Help,$Menu/Catalog]:
--		var points := 28 if button == start_button else 22
--		var span := button.size.x - (64 if button == $Menu/Load else 54)
 +func _refresh_bonus() -> void :
 +	var rates: = Loot.media_bonus(Alert.initial)
 +	$Menu / MediaBonus.text = tr("资料与录像带　罕见 +%s%%　稀有 +%s%%") % [String.num(rates.x / 100.0, 2), String.num(rates.y / 100.0, 2)]
 +
 +func _fit_captions() -> void :
 +	$Menu / Profile.text = "%s    Lv.%d" % [Build.Progress.slot_name(Build.Progress.active_slot), profile_level]
-+
+ 
+-func _fit_captions() -> void:
+-	$Menu/Profile.text = "%s    Lv.%d" % [tr("预设档" if Build.Progress.active_preset else "个人档"),profile_level]
+-	# The drawn symbols reserve space even when a translated label is longer.
+-	for button: Button in [start_button,abilities,$Menu/Load,$Menu/Audio,$Menu/Help,$Menu/Catalog]:
+-		var points := 28 if button == start_button else 22
+-		var span := button.size.x - (64 if button == $Menu/Load else 54)
 +	for button: Button in [start_button, abilities, $Menu / Load, $Menu / Audio, $Menu / Help, $Menu / Catalog]:
 +		var points: = 28 if button == start_button else 22
 +		var span: = button.size.x - (64 if button == $Menu / Load else 54)
@@ -3298,15 +3495,14 @@ diff --git a/factory/title_screen.gd b/factory/title_screen.gd
 +		while points > 16 and font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x > span:
  			points -= 1
 -		button.add_theme_font_size_override("font_size",points)
--
--func _notification(what: int) -> void:
 +		button.add_theme_font_size_override("font_size", points)
-+
+ 
+-func _notification(what: int) -> void:
 +func _notification(what: int) -> void :
  	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
  		_refresh_bonus()
  		_refresh_alert()
-@@ -533,267 +578,260 @@
+@@ -533,267 +578,260 @@ func _notification(what: int) -> void:
  			Device.navigate_back(get_viewport())
  
  func _appearance_button(id: String, width: float) -> Button:
@@ -3372,23 +3568,23 @@ diff --git a/factory/title_screen.gd b/factory/title_screen.gd
  	button.visible = back_button.visible
  
 -func _open_pairing(origin: Button) -> void:
-+func _open_audio(origin: Button) -> void :
- 	$Menu.hide()
+-	$Menu.hide()
 -	var menu := DeviceMenu.new()
 -	menu.closed.connect(func(): $Menu.show(); origin.grab_focus())
+-	add_child(menu)
+-
+-func _open_audio(origin: Button) -> void:
++func _open_audio(origin: Button) -> void :
+ 	$Menu.hide()
+-	var menu := AudioMenu.new()
+-	menu.closed.connect(func(): $Menu.show(); origin.queue_redraw(); origin.grab_focus())
 +	var menu: = AudioMenu.new()
 +	menu.closed.connect( func(): $Menu.show();origin.queue_redraw();origin.grab_focus())
  	add_child(menu)
  
--func _open_audio(origin: Button) -> void:
+-func _open_saves() -> void:
 +func _open_saves() -> void :
  	$Menu.hide()
--	var menu := AudioMenu.new()
--	menu.closed.connect(func(): $Menu.show(); origin.queue_redraw(); origin.grab_focus())
--	add_child(menu)
--
--func _open_saves() -> void:
--	$Menu.hide()
 -	var menu := preload("res://factory/save_menu.gd").new()
 -	menu.closed.connect(func(): $Menu.show(); $Menu/Load.grab_focus())
 +	var menu: = preload("res://factory/save_menu.gd").new()
@@ -3487,11 +3683,10 @@ diff --git a/factory/title_screen.gd b/factory/title_screen.gd
 -func _enter(keys: Array, scene: String) -> void:
 -	# Defer the scene switch until the talent menu has finished closing.
 -	_start.call_deferred(keys,scene)
--
++func _enter(keys: Array, scene: String) -> void :
+ 
 -func _start(keys: Array, scene: String) -> void:
 -	var tree := get_tree()
-+func _enter(keys: Array, scene: String) -> void :
-+
 +	_start.call_deferred(keys, scene)
 +
 +func _start(keys: Array, scene: String) -> void :
@@ -3505,12 +3700,11 @@ diff --git a/factory/title_screen.gd b/factory/title_screen.gd
  	if scene != DebugScene:
 -		presets.start(tree,draft,Alert.initial,Alert.hardcore_requested)
 -		tree.set_meta(Terms.DRAFT_SEED,opening_seed)
--
--func _guide_link(caption: String, x: int, help: bool) -> void:
--	var button := Button.new()
 +		presets.start(tree, draft, Alert.initial, Alert.hardcore_requested)
 +		tree.set_meta(Terms.DRAFT_SEED, opening_seed)
-+
+ 
+-func _guide_link(caption: String, x: int, help: bool) -> void:
+-	var button := Button.new()
 +func _guide_link(caption: String, x: int, help: bool) -> void :
 +	var button: = Button.new()
  	button.name = "Help" if help else "Catalog"
@@ -3535,14 +3729,12 @@ diff --git a/factory/title_screen.gd b/factory/title_screen.gd
 +			button.draw_string(button.get_theme_font("font"), Vector2(20, 35), "?", HORIZONTAL_ALIGNMENT_CENTER, 10, 18, tint)
  		else:
 -			Finish.draw_book(button, Vector2(25,28))
--	)
--	button.pressed.connect(_open_guide.bind(button,help))
--
--func _open_guide(origin: Button, help: bool) -> void:
 +			Finish.draw_book(button, Vector2(25, 28))
-+	)
+ 	)
+-	button.pressed.connect(_open_guide.bind(button,help))
 +	button.pressed.connect(_open_guide.bind(button, help))
-+
+ 
+-func _open_guide(origin: Button, help: bool) -> void:
 +func _open_guide(origin: Button, help: bool) -> void :
  	if not $Menu.visible: return
 -	var guide_script := load(GuidePath) as GDScript
@@ -3683,14 +3875,13 @@ diff --git a/factory/title_screen.gd b/factory/title_screen.gd
 -	for side in [-1,1]:
 -		Night.line(menu, Vector2(390+side*19,divider_y),Vector2(390+side*318,divider_y), Color("#aca7d792"))
 -	Finish.spark(menu, Vector2(390,divider_y),9,Night.Gold)
--
--func _add_comet() -> void:
--	var comet := Node2D.new()
 +	var divider_y: = (LinksY + 56 + SettingsY) * 0.5
 +	for side in [-1, 1]:
 +		Night.line(menu, Vector2(390 + side * 19, divider_y), Vector2(390 + side * 318, divider_y), Color("#aca7d792"))
 +	Finish.spark(menu, Vector2(390, divider_y), 9, Night.Gold)
-+
+ 
+-func _add_comet() -> void:
+-	var comet := Node2D.new()
 +func _add_comet() -> void :
 +	var comet: = Node2D.new()
  	$Menu.add_child(comet)
@@ -3698,10 +3889,9 @@ diff --git a/factory/title_screen.gd b/factory/title_screen.gd
 +	comet.draw.connect( func():
  		Finish.spark(comet, Vector2.ZERO, 8, Night.Gold)
 -		comet.draw_circle(Vector2.ZERO, 11, Color("#ffdea01c"), true,-1,true)
--	)
--	var move := func(t:float):
 +		comet.draw_circle(Vector2.ZERO, 11, Color("#ffdea01c"), true, -1, true)
-+	)
+ 	)
+-	var move := func(t:float):
 +	var move: = func(t: float):
  		if not comet.is_visible_in_tree(): return
 -		comet.position = Vector2(364,233) + (Vector2.from_angle(t)*Vector2(325,117)).rotated(-.29)
@@ -3712,9 +3902,10 @@ diff --git a/factory/title_screen.gd b/factory/title_screen.gd
 -	comet.create_tween().set_loops().tween_method(move,0.0,TAU,17.0)
 +	comet.create_tween().set_loops().tween_method(move, 0.0, TAU, 17.0)
 diff --git a/mods/k9/distribution.gd b/mods/k9/distribution.gd
+index 0fafdad..1cdf8ce 100644
 --- a/mods/k9/distribution.gd
 +++ b/mods/k9/distribution.gd
-@@ -11,9 +11,57 @@
+@@ -11,9 +11,57 @@ const FRONT := &"armbinder"
  const HIND := &"thigh_root"
  const ENTRY := &"k9.set"
  
@@ -3773,7 +3964,7 @@ diff --git a/mods/k9/distribution.gd b/mods/k9/distribution.gd
  	var selection: Dictionary = rules.order
  	var mode: int = selection[K.KEY]
  	var previous := Terms.active
-@@ -60,21 +108,58 @@
+@@ -60,21 +108,58 @@ static func eligible(body, alert: int) -> bool:
  	return (not ARMS.any(body.is_worn) or not A.LEGS.any(body.is_worn)
  		or (ARMS.all(body.is_worn) and A.LEGS.all(body.is_worn)))
  
@@ -3837,7 +4028,7 @@ diff --git a/mods/k9/distribution.gd b/mods/k9/distribution.gd
  		locked = existing.has_lock
  	if front:
  		_clear_front(body,full)
-@@ -90,6 +175,7 @@
+@@ -90,6 +175,7 @@ static func fit(body, rules, rng: RandomNumberGenerator, custody := false, plus
  	if rules.value < 50 and not has_paw(body): return &""
  	if rules.value >= 100 and not (custody and plus and Terms.rank(K.KEY) == 3): return &""
  	if not custody and not has_paw(body) and not eligible(body,rules.value): return &""
@@ -3845,7 +4036,7 @@ diff --git a/mods/k9/distribution.gd b/mods/k9/distribution.gd
  	var first := not A.present(body)
  	var full := first or custody
  	var front := not A.front(body)
-@@ -98,13 +184,11 @@
+@@ -98,13 +184,11 @@ static func fit(body, rules, rng: RandomNumberGenerator, custody := false, plus
  	if full or not front:
  		var other := _fit_paw(body,false,rules.value,full,plus)
  		if added == &"": added = other
@@ -3864,7 +4055,7 @@ diff --git a/mods/k9/distribution.gd b/mods/k9/distribution.gd
  	_accessories(body,rules.tier,rng,false)
  	return added
  
-@@ -114,11 +198,29 @@
+@@ -114,11 +198,29 @@ static func _remove_k9(body) -> void:
  		if item and B.K9_IDS.has(item.kind): body._erase_equipment(slot)
  	body._refresh_equipment()
  
@@ -3896,7 +4087,7 @@ diff --git a/mods/k9/distribution.gd b/mods/k9/distribution.gd
  		if A.present(body): _remove_k9(body)
  		if not iron and not body.is_worn(B.SUIT_FRONT):
  			if body.wearing_stocks: body._remove_binding(&"ankle")
-@@ -126,15 +228,20 @@
+@@ -126,15 +228,20 @@ static func prepare_custody(body, rules, rng: RandomNumberGenerator, iron: bool)
  				body.upper_rope.back = B.Upper.Back.STRAIGHT
  				body._refresh_equipment()
  	elif mode == 3 and rules.value >= 50:
@@ -3920,13 +4111,13 @@ diff --git a/mods/k9/distribution.gd b/mods/k9/distribution.gd
  	if A.present(body):
  		slots = slots.filter(func(point): return not A.blocks(body,point))
 diff --git a/player/body_parts.gd b/player/body_parts.gd
+index dae878a..afda4d4 100644
 --- a/player/body_parts.gd
 +++ b/player/body_parts.gd
-@@ -5,6 +5,19 @@
- const Terms := preload("res://factory/terms.gd")
+@@ -6,6 +6,19 @@ const Terms := preload("res://factory/terms.gd")
  
  const BuildMode := preload("res://factory/build_mode.gd")
-+
+ 
 +# Cosmetic showcase twin: every restraint kind/material may be fitted for display only.
 +var free_kinds := false
 +# Strict appearance mode: while the display twin is showing, gameplay must not add
@@ -3939,10 +4130,11 @@ diff --git a/player/body_parts.gd b/player/body_parts.gd
 +# part of the same fitting); if any of those slots is occupied in the twin, the
 +# whole application is refused. Slots the twin does not occupy pass through.
 +var cosmetic_block_source = null
- 
++
  const Contact := preload("res://player/body_contact.gd")
  const Binding := preload("res://player/restraint.gd")
-@@ -124,6 +137,14 @@
+ const Upper := Binding.Upper
+@@ -124,6 +137,14 @@ func egg_slots(site := &"") -> Array[StringName]:
  
  # Slot identity stays fixed when another unit is removed. The belt owns the outer sites.
  func equip_egg(site: StringName, alert_tier := -1, controlled := false) -> StringName:
@@ -3957,7 +4149,7 @@ diff --git a/player/body_parts.gd b/player/body_parts.gd
  	if not controlled and blocked_by_chastity(site): return &""
  	if covered_by_suit(site) or not Binding.EGG_SITES.has(site): return &""
  	for point: StringName in Binding.EGG_SLOTS:
-@@ -151,6 +172,7 @@
+@@ -151,6 +172,7 @@ func _anchor_damage(slot: StringName, item: Binding, loss: float) -> void:
  		bead_pulses.emit(0, _pulse_damage(hook))
  
  func equip_beads(level := 3, controlled := false, kind := Binding.Kind.BEADS) -> bool:
@@ -3965,7 +4157,7 @@ diff --git a/player/body_parts.gd b/player/body_parts.gd
  	if kind not in Binding.PULL_KINDS or (kind == Binding.Kind.ANAL_HOOK and not has_hook_anchor()): return false
  	if not controlled and blocked_by_chastity(Binding.BEADS): return false
  	if level not in Binding.BEAD_SIZES: return false
-@@ -193,6 +215,7 @@
+@@ -193,6 +215,7 @@ func pull_beads(damage: float, manual := false) -> bool:
  	return true
  
  func equip_insert(alert_tier := -1, controlled := false) -> bool:
@@ -3973,7 +4165,7 @@ diff --git a/player/body_parts.gd b/player/body_parts.gd
  	if not controlled and blocked_by_chastity(Binding.INSERT): return false
  	if is_worn(Binding.INSERT) or covered_by_suit(Binding.INSERT): return false
  	var device := Binding.new(Binding.Kind.INSERT_WAND)
-@@ -200,6 +223,9 @@
+@@ -200,6 +223,9 @@ func equip_insert(alert_tier := -1, controlled := false) -> bool:
  	return _commit_binding(Binding.INSERT,device)
  
  func equip_wand(alert_tier := -1, level := 0, controlled := false) -> bool:
@@ -3983,7 +4175,7 @@ diff --git a/player/body_parts.gd b/player/body_parts.gd
  	if not controlled and blocked_by_chastity(Binding.WAND): return false
  	if is_worn(Binding.WAND) or covered_for_tools(&"thigh_root"): return false
  	var tier := _motor_tier(alert_tier)
-@@ -245,6 +271,7 @@
+@@ -245,6 +271,7 @@ func thigh_storage_site() -> StringName:
  	return &""
  
  func wear_garter(alert_tier := -1) -> bool:
@@ -3991,7 +4183,7 @@ diff --git a/player/body_parts.gd b/player/body_parts.gd
  	if is_worn(&"thigh_root") or covered_for_tools(&"thigh_root"): return false
  	return _commit_binding(&"thigh_root", Binding.new(Binding.Kind.GARTER,clampi(_motor_tier(alert_tier)+1,2,4)))
  
-@@ -503,6 +530,47 @@
+@@ -503,6 +530,47 @@ func _init() -> void:
  	slot_names[&"armbinder"] = "双臂"
  	slot_names[Binding.SUIT_BACK] = "背部"
  
@@ -4039,7 +4231,7 @@ diff --git a/player/body_parts.gd b/player/body_parts.gd
  func has_bindings() -> bool:
  	return not _worn.is_empty()
  
-@@ -784,6 +852,7 @@
+@@ -784,6 +852,7 @@ func default_kind(slot: StringName) -> Binding.Kind:
  	return Binding.kind_for(slot, primary_family)
  
  func allows_kind(kind: Binding.Kind) -> bool:
@@ -4047,7 +4239,7 @@ diff --git a/player/body_parts.gd b/player/body_parts.gd
  	if Binding.K9_IDS.has(kind): return Terms.rank("k9_mode") > 0
  	if kind == Binding.Kind.PRAYER_BAG: return primary_family == Binding.Family.ROPE
  	# Both uniforms share the eye mask and standard sleeve assembly.
-@@ -1096,6 +1165,7 @@
+@@ -1096,6 +1165,7 @@ func set_sample_fit(slot: StringName, percent: int) -> void:
  	_finish_durability_change()
  
  func set_sample_worn(slot: StringName, worn: bool, kind := -1, dildo_gag := false, advanced := belt_preset.black) -> void:
@@ -4055,7 +4247,7 @@ diff --git a/player/body_parts.gd b/player/body_parts.gd
  	if not BuildMode.allows_tools(): return
  	if not worn and kind == Binding.Kind.JACKET and wearing_jacket() and not covered_by_suit(slot):
  		_erase_equipment(Binding.JACKET_UPPER)
-@@ -1145,6 +1215,7 @@
+@@ -1145,6 +1215,7 @@ func can_refit_upper_rope(wrist_will_be_cuffed := false, sample := false) -> boo
  	return false
  
  func refit_upper_rope(fit: float, sample := false, wrist_fit := 0.0) -> bool:
@@ -4063,18 +4255,18 @@ diff --git a/player/body_parts.gd b/player/body_parts.gd
  	if not can_refit_upper_rope(false, sample) or not is_finite(fit) or fit <= 0.0 or fit > Binding.MAX_TIGHTEN_RATIO:
  		return false
  	_fit_upper_rope(upper_rope, fit, false, wrist_fit)
-@@ -1155,6 +1226,10 @@
- 	if front not in Upper.Front.values() or grade < 2 or grade > 4 or not is_finite(fit) or fit <= 0.0 or fit > Binding.MAX_TIGHTEN_RATIO:
+@@ -1156,6 +1227,10 @@ func equip_upper_rope(front: int, back: int, grade := 2, fit := 1.0, sample := f
  		return false
  	if not can_equip_upper_rope(back, sample, replace_wrist):
-+		return false
+ 		return false
 +	# The fitting writes this exact piece set. Block only if the appearance twin
 +	# occupies one of those slots; empty appearance slots let the rope through.
 +	if _appearance_blocked(Upper.slots_for(back, is_worn(&"armbinder"))):
- 		return false
++		return false
  	# Replace the whole set before refreshing held items and emitting notices.
  	_erase_upper_rope()
-@@ -1170,7 +1245,9 @@
+ 	_fit_upper_rope(Upper.new(front, back, grade), fit, true, wrist_fit)
+@@ -1170,7 +1245,9 @@ func can_set_sample_upper_piece(slot: StringName, worn: bool) -> bool:
  	return slot != Upper.WRIST_SLOT or _wrist_accepts_rope()
  
  func set_sample_upper_piece(slot: StringName, worn: bool) -> bool:
@@ -4084,7 +4276,7 @@ diff --git a/player/body_parts.gd b/player/body_parts.gd
  	if not worn: return _remove_binding(slot)
  	return _commit_binding(slot, _upper_piece(upper_rope, 1.0))
  
-@@ -1209,7 +1286,7 @@
+@@ -1209,7 +1286,7 @@ func _erase_upper_rope(announce := false) -> void:
  				announce = false
  
  func remove_upper_rope() -> bool:
@@ -4093,7 +4285,7 @@ diff --git a/player/body_parts.gd b/player/body_parts.gd
  	_erase_upper_rope(true)
  	_refresh_equipment()
  	return true
-@@ -1221,6 +1298,9 @@
+@@ -1221,6 +1298,9 @@ func equip_binding(slot: StringName, kind := -1, dildo_gag := false, locked := f
  	if slot in Binding.TAPE_SLOTS:
  		var tape_kind := default_kind(slot)
  		if kind not in [-1, tape_kind] or dildo_gag or not can_equip_tape(tape_kind): return
@@ -4103,7 +4295,7 @@ diff --git a/player/body_parts.gd b/player/body_parts.gd
  		# Publish one equipment change after both hands have been wrapped.
  		var first := Binding.TAPE_HANDS[0] if tape_kind == Binding.Kind.TAPE_SEPARATE else Binding.TAPE_OUTER
  		var tape := Binding.new(tape_kind)
-@@ -1253,10 +1333,14 @@
+@@ -1253,11 +1333,15 @@ func equip_binding(slot: StringName, kind := -1, dildo_gag := false, locked := f
  	if current and current.kind != Binding.Kind.GARTER and kind == -1 and fit <= 0.0:
  		return
  	var desired := default_kind(slot) if kind == -1 else kind as Binding.Kind
@@ -4112,14 +4304,15 @@ diff --git a/player/body_parts.gd b/player/body_parts.gd
  		return
  	# Only a manual whitebox fitting may cross the run's material boundary.
  	if not allows_kind(desired) and not (sample and BuildMode.allows_tools()):
-+		return
+ 		return
 +	# Pure-appearance shield: check every real slot this fitting would write
 +	# (and slots it would clear as part of the fitting set) before touching state.
 +	if _appearance_blocked(_binding_touch_slots(slot, desired)):
- 		return
++		return
  	if desired == Binding.Kind.JACKET and upper_rope: return
  	if slot == Binding.JACKET_WRIST and wearing_jacket() and desired != Binding.Kind.JACKET:
-@@ -1338,6 +1422,11 @@
+ 		if fit <= 0.0 and not sample: return
+@@ -1338,6 +1422,11 @@ func _wear_new(slot: StringName, item: Binding) -> bool:
  	return true
  
  func _commit_binding(slot: StringName, item: Binding) -> bool:
@@ -4132,9 +4325,10 @@ diff --git a/player/body_parts.gd b/player/body_parts.gd
  		return false
  	# Controlled fittings publish the final locked assembly without exposing an empty slot.
 diff --git a/player/escape_progress.gd b/player/escape_progress.gd
+index e8ac7c9..8737cc5 100644
 --- a/player/escape_progress.gd
 +++ b/player/escape_progress.gd
-@@ -78,13 +78,60 @@
+@@ -78,13 +78,60 @@ static func _profile_prefix() -> String:
  
  static var profile_prefix := _profile_prefix()
  static var storage_path := profile_prefix + "escape_progress.cfg"
@@ -4143,8 +4337,6 @@ diff --git a/player/escape_progress.gd b/player/escape_progress.gd
 -# The selection follows scene changes. Each open transaction keeps its own profile.
 -static func profile_path(path: String, use_preset := active_preset) -> String:
 -	return path.get_basename() + "_preset.cfg" if use_preset else path
--
--var preset := false
 +const MAX_SLOT := 4
 +static var active_slot: int = 0
 +
@@ -4181,7 +4373,8 @@ diff --git a/player/escape_progress.gd b/player/escape_progress.gd
 +			ids.append(id)
 +	ids.sort()
 +	return ids
-+
+ 
+-var preset := false
 +static func next_free_slot() -> int:
 +	var root_dir: DirAccess = DirAccess.open(saves_root())
 +	if not root_dir: return -1
@@ -4202,7 +4395,7 @@ diff --git a/player/escape_progress.gd b/player/escape_progress.gd
  var credit := 0
  var run_id := ""
  var _awards := {}
-@@ -236,8 +283,8 @@
+@@ -236,8 +283,8 @@ static func xp_label(amount: int) -> String:
  static func format_credit(amount: int) -> String:
  	return String.num(amount / 100.0, 2).trim_suffix(".0")
  
@@ -4213,8 +4406,103 @@ diff --git a/player/escape_progress.gd b/player/escape_progress.gd
  	var amount := _read()
  	readable = amount >= 0
  	if readable: credit = amount
-@@ -251,10 +298,10 @@
+@@ -249,30 +296,115 @@ func _starter() -> void:
+ 	archive.coins = 80
+ 	credit = 17 * PER_LEVEL
  
++# ---- Cross-revision compatibility -------------------------------------------
++# Items and skills added by other revisions stay in their original archive
++# fields so returning to that revision still finds them. This revision only
++# treats them as unreadable for its own pool; it never offers them for use.
++static func is_known_supply_id(id) -> bool:
++	if not (id is StringName or id is String): return false
++	return Pool.supply(StringName(String(id)))
++
++static func is_known_stock_key(key) -> bool:
++	return key is String and is_known_supply_id(key.get_slice("/", 0))
++
++static func _is_known_prize(id) -> bool:
++	if not (id is StringName or id is String): return false
++	var sid := StringName(String(id))
++	return Pool.supply(sid) or Skills.NAMES.has(sid) or Pool.CHOICE_GROUPS.has(sid)
++
++# Unknown stock keys and history prizes pass a structural check and stay in
++# place; the official Pool.valid() still validates every entry this revision
++# knows. Unknown entries are never offered for packing or withdrawal.
++static func valid_archive(data: Variant) -> bool:
++	if not data is Dictionary: return false
++	var stock = data.get("stock")
++	var history = data.get("history")
++	if not stock is Dictionary or not history is Array: return false
++	var known_stock := {}
++	for key in stock:
++		if not key is String or not stock[key] is int or stock[key] <= 0: return false
++		if is_known_stock_key(key): known_stock[key] = stock[key]
++	var known_history := []
++	for prize in history:
++		if not prize is Dictionary: return false
++		var id = prize.get("id")
++		if not (id is StringName or id is String) or String(id).is_empty(): return false
++		if _is_known_prize(id):
++			var known_prize: Dictionary = prize.duplicate(false)
++			known_prize["id"] = StringName(String(id))
++			known_history.append(known_prize)
++		elif prize.get("stars") not in [3, 4, 5]:
++			return false
++	var known: Dictionary = data.duplicate(true)
++	known["stock"] = known_stock
++	known["history"] = known_history
++	return Pool.valid(known)
++
++# Read-only preflight shared by _read() and the save-transfer panel: returns
++# "" when this revision can load the progress config, otherwise the reason.
++static func config_problem(cfg: ConfigFile) -> String:
++	var awards = cfg.get_value("escape", "awards", {})
++	if not awards is Dictionary: return "awards 字段不是字典"
++	var totals = cfg.get_value("escape", "tapes", {})
++	var history = cfg.get_value("escape", "tape_awards", {})
++	if not totals is Dictionary or not history is Dictionary: return "tapes 或 tape_awards 字段不是字典"
++	for id in totals:
++		if not totals[id] is int or totals[id] < 0: return "录像带数量无效"
++	for row in history.values():
++		if not row is Dictionary: return "录像带奖励记录无效"
++		for amount in row.values():
++			if not amount is int or amount < 0: return "录像带奖励数量无效"
++	var stored = cfg.get_value("escape", "archive", Pool.initial())
++	if stored is Dictionary:
++		if not stored.has("common_vouchers"): stored.common_vouchers = 0
++		if not stored.has("santa_hat"): stored.santa_hat = Pool.Hat.UNCLAIMED
++	if not valid_archive(stored): return "archive 字段结构或已知物品数据无效"
++	var amount = cfg.get_value("escape", "credit", -1)
++	if not amount is int or amount < 0 or amount > LIMIT: return "credit 无效或超出范围"
++	return ""
++
++# Data this revision can load but cannot use, grouped for the transfer panel
++# and the warehouse's unknown-items pack. Values are counts.
++static func compat_report(cfg: ConfigFile) -> Dictionary:
++	var report := {"stock": {}, "history": {}, "tapes": {}}
++	var archive = cfg.get_value("escape", "archive", null)
++	if archive is Dictionary:
++		var stock = archive.get("stock", {})
++		if stock is Dictionary:
++			for key in stock:
++				if key is String and stock[key] is int and not is_known_stock_key(key):
++					report.stock[key] = stock[key]
++		var history = archive.get("history", [])
++		if history is Array:
++			for prize in history:
++				if not prize is Dictionary: continue
++				var id = prize.get("id")
++				if (id is StringName or id is String) and not _is_known_prize(id):
++					var name := String(id)
++					report.history[name] = report.history.get(name, 0) + 1
++	var tapes = cfg.get_value("escape", "tapes", {})
++	if tapes is Dictionary:
++		for id in tapes:
++			if (id is StringName or id is String) and tapes[id] is int and not Skills.NAMES.has(StringName(String(id))):
++				report.tapes[String(id)] = tapes[id]
++	return report
++
  func _read() -> int:
  	var config := ConfigFile.new()
 -	var error := config.load(profile_path(storage_path,preset))
@@ -4225,8 +4513,35 @@ diff --git a/player/escape_progress.gd b/player/escape_progress.gd
 +		if slot == 1 or storage_path.get_file() == "v0.03_escape_progress.cfg": _starter()
  		return credit
  	if error != OK: return -1
++	if not config_problem(config).is_empty(): return -1
  	var awards = config.get_value("escape", "awards", {})
-@@ -446,7 +493,7 @@
+-	if not awards is Dictionary: return -1
+ 	var totals = config.get_value("escape","tapes",{})
+ 	var history = config.get_value("escape","tape_awards",{})
+-	if not totals is Dictionary or not history is Dictionary: return -1
+-	for id in totals:
+-		if not totals[id] is int or totals[id] < 0: return -1
+-	for row in history.values():
+-		if not row is Dictionary: return -1
+-		for amount in row.values():
+-			if not amount is int or amount < 0: return -1
+ 	var stored = config.get_value("escape","archive",Pool.initial())
+ 	if stored is Dictionary:
+ 		if not stored.has("common_vouchers"): stored.common_vouchers = 0
+ 		if not stored.has("santa_hat"): stored.santa_hat = Pool.Hat.UNCLAIMED
+-	if not Pool.valid(stored): return -1
+ 	archive = stored
+ 	tapes = totals
+ 	_tape_awards = history
+@@ -428,6 +560,7 @@ func withdraw(keys: Array, magic: int) -> bool:
+ 	if keys.is_empty() or keys.size() > Inventory.pocket_capacity(magic): return false
+ 	var next := archive.duplicate(true)
+ 	for key in keys:
++		if not is_known_stock_key(key): return false
+ 		if keys.count(key) > Pool.pack_limit(archive.stock,key): return false
+ 		next.stock[key] -= 1
+ 		if next.stock[key] == 0: next.stock.erase(key)
+@@ -446,7 +579,7 @@ func _commit(next: Dictionary, totals: Dictionary, target := credit, awards := _
  	return true
  
  func _persist(next: Dictionary, totals: Dictionary, target: int, awards: Dictionary, history: Dictionary, records: Dictionary) -> bool:
@@ -4235,7 +4550,7 @@ diff --git a/player/escape_progress.gd b/player/escape_progress.gd
  	if not readable or not disk.readable or disk.credit != credit or disk.archive.revision != archive.revision: return false
  	next.revision += 1
  	var config := ConfigFile.new()
-@@ -456,7 +503,7 @@
+@@ -456,7 +589,7 @@ func _persist(next: Dictionary, totals: Dictionary, target: int, awards: Diction
  	config.set_value("escape","tape_awards",history)
  	config.set_value("escape","archive",next)
  	config.set_value("escape","settlements",records)
@@ -4245,9 +4560,10 @@ diff --git a/player/escape_progress.gd b/player/escape_progress.gd
  	if config.save(temp) != OK: return false
  	var written := ConfigFile.new()
 diff --git a/player/inventory.gd b/player/inventory.gd
+index 4e7ddb0..353b7f7 100644
 --- a/player/inventory.gd
 +++ b/player/inventory.gd
-@@ -22,10 +22,12 @@
+@@ -22,10 +22,12 @@ var mouth_enabled := true
  var hand_capacity := 2
  var handle_slot := -1
  var _contents: Array[Item] = []
@@ -4262,22 +4578,23 @@ diff --git a/player/inventory.gd b/player/inventory.gd
  var thighs: Array[Item] = [null, null]
  var garter: Item
  signal thigh_load_changed(count: int)
-@@ -33,6 +35,11 @@
- 
+@@ -34,6 +36,11 @@ var can_access_pocket: Callable
  static func pocket_capacity(magic: int) -> int:
  	return 1 + int(magic >= 5) + int(magic >= 10)
-+
+ 
 +# Modded in-run backpack: 8 slots unlock at magic proficiency 5 (all-or-nothing).
 +# Keep pocket_capacity() above for the official out-of-run depot/packing capacity.
 +static func backpack_capacity(_magic: int) -> int:
 +	return MAX_POCKETS
- 
++
  static func is_thigh(slot: int) -> bool:
  	return slot == THIGH_START or slot == THIGH_START + 1
+ 
 diff --git a/player/player.gd b/player/player.gd
+index f652f92..57ff73c 100644
 --- a/player/player.gd
 +++ b/player/player.gd
-@@ -346,7 +346,7 @@
+@@ -346,7 +346,7 @@ const SPRINT_EXTRA_DRAIN := 8.0
  var magic_proficiency: int:
  	get: return build.points.z + (3 if miracle_time > 0 else 0)
  	set(value):
@@ -4286,7 +4603,7 @@ diff --git a/player/player.gd b/player/player.gd
  		for i in range(count, inventory.pockets.size()):
  			if inventory.pockets[i]: return
  		build.points.z = clampi(value, 0, 10)
-@@ -368,6 +368,8 @@
+@@ -368,6 +368,8 @@ var dexterity: int:
  @export_range(30.0, 720.0, 5.0, "suffix:°/s") var turn_speed_degrees := 330.0
  @onready var marker: Footprint = $Marker
  @onready var body: Body = $BodyParts
@@ -4295,7 +4612,7 @@ diff --git a/player/player.gd b/player/player.gd
  @onready var escape := EscapeActions.new(self, body)
  const Techniques := preload("res://player/techniques.gd")
  @onready var techniques := Techniques.new(self)
-@@ -481,7 +483,7 @@
+@@ -481,7 +483,7 @@ var pointer_steering := false
  var posture_just_changed := false
  
  func _enter_tree() -> void:
@@ -4304,7 +4621,7 @@ diff --git a/player/player.gd b/player/player.gd
  	if build.skills.has(&"firearms"):
  		debug_all_spells = false
  		build.trim_spells()
-@@ -536,6 +538,25 @@
+@@ -536,6 +538,25 @@ func _ready() -> void:
  	if Terms.rank("k9_mode"): add_child(preload("res://mods/k9/ending.gd").new())
  	body.binding_notice.connect(_collar_notice)
  	_equipment_changed()
@@ -4330,7 +4647,7 @@ diff --git a/player/player.gd b/player/player.gd
  
  func _has_restraint_expression() -> bool:
  	return body.restraint_count > 0 or not body.active_gear.is_empty() or body.wearing_heels
-@@ -1120,7 +1141,7 @@
+@@ -1120,7 +1141,7 @@ func take_from_thigh(slot: int) -> bool:
  	return move_thigh(slot,Inventory.Slot.LEFT_HAND) or move_thigh(slot,Inventory.Slot.RIGHT_HAND)
  
  func can_access_pocket(reserved_mana := 0) -> bool:
@@ -4340,9 +4657,10 @@ diff --git a/player/player.gd b/player/player.gd
  func can_move_pocket(source: int, destination: int) -> bool:
  	var count := Inventory.Slot.size()
 diff --git a/player/talent_build.gd b/player/talent_build.gd
+index 80a5ad3..90f8099 100644
 --- a/player/talent_build.gd
 +++ b/player/talent_build.gd
-@@ -86,7 +86,7 @@
+@@ -86,7 +86,7 @@ const NAMES := ["力量", "灵巧", "法力"]
  const NOTES := [
  	"提高近战和挣扎伤害，加快体力恢复。",
  	"更早滑脱，换姿更快，更不容易摔倒。",
@@ -4351,7 +4669,7 @@ diff --git a/player/talent_build.gd b/player/talent_build.gd
  ]
  const TRAITS := ["独力起身", "强力挣脱", "巧手", "稳步", "空间背包与瞬发", "精通咏唱"]
  const MANA_PER_TRAIT := 1.5
-@@ -95,8 +95,8 @@
+@@ -95,8 +95,8 @@ const DETAILS := [
  	"挣扎造成的伤害提高 50%。",
  	"撬锁工具的耐久上限 +1。仰躺时手能碰到脚掌和脚趾，日式后缚和后手观音缚除外。",
  	"基础移速 +20%。摔倒上限固定为 200，不受快感影响。仰躺时手还能碰到脚踝。",
@@ -4362,7 +4680,7 @@ diff --git a/player/talent_build.gd b/player/talent_build.gd
  ]
  var points := Vector3i.ZERO
  var sensitivity: Dictionary[StringName, int] = {}
-@@ -181,14 +181,14 @@
+@@ -181,14 +181,14 @@ func equip(spell: Resource, on: bool) -> void:
  	elif spell in OPTIONS and spell not in loadout and used_slots() + spell.slot_cost <= spell_capacity():
  		loadout.append(spell)
  
@@ -4381,7 +4699,7 @@ diff --git a/player/talent_build.gd b/player/talent_build.gd
  		points = Vector3i(10,9,10)
  		for site in SENSITIVE_SITES: adjust_sensitivity(site, mini(3,sensitivity_remaining()))
  		for id in [&"home",&"swift",&"power"]: set_skill(id,true)
-@@ -331,18 +331,18 @@
+@@ -331,18 +331,18 @@ func preset_draft(data: Dictionary):
  		if not key is String: return null
  	for site in data.sensitivity:
  		if not SENSITIVE_SITES.has(site): return null

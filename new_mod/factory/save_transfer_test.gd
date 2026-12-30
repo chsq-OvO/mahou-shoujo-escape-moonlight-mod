@@ -10,6 +10,7 @@ const FULL_MESSAGE := "3 个操作槽位（槽位 2–4）已满：请先删除�
 const ROOT := "user://save_transfer_test/"
 const ZIP_NAME := "moonlight_save_test.zip"
 const MAX_BYTES := 64 * 1024 * 1024
+const Profile := preload("res://player/escape_progress.gd")
 const NAMES := ["g2_escape_progress.cfg", "g2_talents.cfg", "g2_talents_slots.cfg", "g2_talents_terms.cfg"]
 const PRESET := ["g2_escape_progress_preset.cfg", "g2_talents_preset.cfg", "g2_talents_preset_slots.cfg", "g2_talents_preset_terms.cfg"]
 const CAPTIONS := [
@@ -28,6 +29,7 @@ var pending: int = 0
 var log_error: bool = false
 var placement := VBoxContainer.new()
 var package_label := Label.new()
+var compat_label := Label.new()
 var confirm_label := Label.new()
 var targets := OptionButton.new()
 var new_button: Button
@@ -48,6 +50,7 @@ var result_label: Label
 var switch_button: Button
 var stay_button: Button
 var imported_slot: int = -1
+var import_report: Dictionary = {}
 var must_return: bool = false
 var current_replaced: bool = false
 var manage_button: Button
@@ -161,7 +164,7 @@ func _choice(row: HBoxContainer, caption: String, handler: Callable, tint: Strin
 func _make_placement(layout: VBoxContainer) -> void:
 	layout.add_child(placement)
 	placement.hide()
-	for message in [package_label, confirm_label]:
+	for message in [package_label, compat_label, confirm_label]:
 		message.add_theme_font_override("font", face)
 		message.add_theme_font_size_override("font_size", 20)
 		message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -591,6 +594,10 @@ func _import_zip(path: String, number: int) -> bool:
 		detail.append("%s  %d B" % [key, incoming[key].size()])
 	package_label.text = "包信息    %s    %s    共 %d 个文件\n%s" % [
 		parsed["source"], parsed["time"], incoming.size(), "    ".join(detail)]
+	compat_label.text = _compat_text(import_report)
+	compat_label.visible = not compat_label.text.is_empty()
+	if not compat_label.text.is_empty():
+		_log("[%d] " % number + compat_label.text)
 	_log("[%d] 校验通过，尚未写入。%s" % [number, package_label.text])
 	placement.show()
 	targets.hide()
@@ -768,7 +775,39 @@ func _valid_contents(contents: Dictionary) -> bool:
 	if cfg.parse(progress.get_string_from_utf8()) != OK or not cfg.has_section("escape"):
 		_fail("进度配置不可读或缺少 [escape] 段")
 		return false
+	var problem: String = Profile.config_problem(cfg)
+	if not problem.is_empty():
+		_fail("此存档在当前版本中无法读取：" + problem)
+		return false
+	import_report = Profile.compat_report(cfg)
 	return true
+
+func _compat_text(report: Dictionary) -> String:
+	var parts := PackedStringArray()
+	var stock: Dictionary = report.get("stock", {})
+	if not stock.is_empty():
+		var total := 0
+		for count in stock.values(): total += count
+		parts.append("仓库物品 %d 件（%s）" % [total, _sample_keys(stock)])
+	var history: Dictionary = report.get("history", {})
+	if not history.is_empty():
+		var total := 0
+		for count in history.values(): total += count
+		parts.append("抽取记录 %d 条（%s）" % [total, _sample_keys(history)])
+	var tapes: Dictionary = report.get("tapes", {})
+	if not tapes.is_empty():
+		parts.append("技能录像带 %d 种（%s）" % [tapes.size(), _sample_keys(tapes)])
+	if parts.is_empty(): return ""
+	return "兼容性提示：本版本无法识别 " + "、".join(parts) + "。导入后会原样保留在本版「未知物品包」或存档中，但本版本不可使用；可用原版本继续使用这些内容。"
+
+func _sample_keys(rows: Dictionary) -> String:
+	var names := PackedStringArray()
+	for key in rows.keys():
+		names.append(String(key))
+	names.sort()
+	if names.size() > 4:
+		return "、".join(names.slice(0, 4)) + " 等"
+	return "、".join(names)
 
 func _cancel_import() -> void:
 	_log("[%d] 已取消，未写入槽位" % import_number)
@@ -781,6 +820,8 @@ func _reset_placement() -> void:
 	result_box.hide()
 	result_label.text = ""
 	incoming = {}
+	import_report = {}
+	compat_label.text = ""
 	target_slot = -1
 	restore_box.hide()
 	restore_snapshot = {}

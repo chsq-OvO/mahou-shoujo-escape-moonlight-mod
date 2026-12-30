@@ -3,7 +3,7 @@
 《魔法少女又白给了 · 逃出地下工厂》的非官方改版源码。工程以 [Nerou2 的官方 0.04](https://github.com/Nerou2/mahou-shoujo-escape-godot/tree/cf290934b2933574468485ffbbedd488642956ed) 为基线，沿用 0.03-fix4 改版的手机界面和工坊，现已合入存档管理与多槽位。版本仍为 **0.04**。仓库提供源码、自测、构建脚本、补丁和文档，运行时需自备官方底包。
 
 - [存档导入导出与多槽位说明](docs/0.04_存档导入导出与多槽位说明.md) 介绍如何换设备、恢复个人档和安全清理槽位。
-- [完整改动说明](docs/0.04_完整改动说明.md) 汇总相对官方版的功能、24 个脚本的分工与移植来源。
+- [完整改动说明](docs/0.04_完整改动说明.md) 汇总相对官方版的功能、25 个脚本的分工与移植来源。
 - [补丁清单与验证方法](patches/README.md) 提供逐文件行数、应用命令和逐字节比较步骤。
 
 ## 存档管理
@@ -20,6 +20,8 @@
 
 个人档上一版保存在 `user://save_backups/personal_previous/`。在「管理槽位…」旁点「恢复个人档上一版本…」。恢复会覆盖当前个人档，备份本身不变。**恢复、覆盖和删除前请先导出。** 永久删除还会移除归属明确的局内存档及其 `.bak` 文件。删除当前槽位后切回个人档。
 
+跨改版存档里的未知内容不会被删除：本版在导入前提示无法识别的仓库物品、抽取记录和技能录像带；能读取的存档仍可导入。未知仓库物品和持有的未知技能录像带都归入仓库的「未知物品包」，点击即可查看数量；本版没有这些物品的资料，因此清单直接显示存档中的代码名称（原始 id），不维护第三方名称表。这些内容在本版本不可携带或使用；未知技能只在导入提示和这份清单里出现，不额外占用技能界面。回到原版本后这些数据仍可继续使用。
+
 ## 其他改动
 
 - 在对局中按 F8 或点暂停菜单的「✦ 月光工坊（F8）」打开控制台。修改器提供 31 项功能及淫纹状态、抽奖币、无限火力三张附加卡。抽奖币支持每次 +100 或清空，内存和所属槽位的文件同步更新。
@@ -28,7 +30,7 @@
 
 ## 审核与来源
 
-`new_mod/` 保持游戏内相对路径，可按路径覆盖上游 0.04 源码树。也可在 LF 化的上游副本依次应用 [20 个官方文件修改](patches/changed-official-20.patch) 和 [4 个新增文件](patches/new-files-4.patch)。两种方式应得到逐字节一致的 24 个脚本。`factory/save_transfer_test.gd` 是正式存档管理面板，保留验收时使用的资源名。
+`new_mod/` 保持游戏内相对路径，可按路径覆盖上游 0.04 源码树。也可在 LF 化的上游副本依次应用 [21 个官方文件修改](patches/changed-official-21.patch) 和 [4 个新增文件](patches/new-files-4.patch)。两种方式应得到逐字节一致的 25 个脚本。`factory/save_transfer_test.gd` 是正式存档管理面板，保留验收时使用的资源名。
 
 正式名称为「逃出地下工厂_改版_0.04」。Android 共存包使用 `org.mahou.escape.modpack` 和「地下工厂改版」。覆盖安装须沿用相同签名。`factory/cosmetic_restraints.gd` 顶部的 `SOURCE_REPOSITORY` 指向本仓库，供离线核对来源，不触发联网。随包 `SOURCE.txt` 可用于核对具体发布版本。[历史开发记录](docs/) 中的编译数量、自测结果及成品信息仅对应各自记录的版本。
 
@@ -58,7 +60,7 @@
   apk/tools/                     Android 工具，可由环境变量指定
 ```
 
-### 1. 编译 24 个生产脚本并生成 4 个 remap
+### 1. 编译 25 个生产脚本并生成 4 个 remap
 
 先将环境变量 `PYTHON` 设为 Python 3 解释器的绝对路径。下列命令使用独立的编译目录和日志目录。若已有旧构建，请先移走旧 GDC，避免将旧字节码误作本次产物。`patches/README.md` 列出完整清单。
 
@@ -73,13 +75,13 @@ compile_gd() {
     --bytecode=4.5.0-stable --output="$(cygpath -m "$PWD/$2")"
 }
 mapfile -t scripts < <(find new_mod -type f -name '*.gd' | sort)
-test "${#scripts[@]}" -eq 24
+test "${#scripts[@]}" -eq 25
 : > logs/compile.log
 for f in "${scripts[@]}"; do
   compile_gd "$f" compiled >> logs/compile.log 2>&1
   test -s "compiled/$(basename "$f" .gd).gdc"
 done
-test "$(grep -ao 'Compilation complete' logs/compile.log | wc -l)" -eq 24
+test "$(grep -ao 'Compilation complete' logs/compile.log | wc -l)" -eq 25
 for rel in factory/cosmetic_restraints factory/moonlight_console/trainer \
            factory/moonlight_console/console_util factory/save_transfer_test; do
   printf '[remap]\n\npath="res://%s.gdc"\n' "$rel" > "compiled/${rel##*/}.gd.remap"
@@ -98,7 +100,7 @@ bash sign_apk.sh
 "$PYTHON" -B -X utf8 verify_apks.py
 ```
 
-转换器会重建 `compiled_android/`，因此 remap 要在转换后复制。构建以官方 4519 项 sparse 索引为基准，替换 20 个 GDC，新增 4 个 GDC 和 4 个 remap，合计 **4527 项**。`apk_out/unsigned-coexist.apk` 和 `apk_out/final-coexist.apk` 均须通过 CRC、文件集合、索引、24 个字节码文件、4 个 remap、官方未改条目、包名和标签核对。签名验证另见 `sign_apk.sh` 的 apksigner 输出。
+转换器会重建 `compiled_android/`，因此 remap 要在转换后复制。构建以官方 4519 项 sparse 索引为基准，替换 21 个 GDC，新增 4 个 GDC 和 4 个 remap，合计 **4527 项**。`apk_out/unsigned-coexist.apk` 和 `apk_out/final-coexist.apk` 均须通过 CRC、文件集合、索引、25 个字节码文件、4 个 remap、官方未改条目、包名和标签核对。签名验证另见 `sign_apk.sh` 的 apksigner 输出。
 
 ### 3. PC 正式版
 
@@ -107,7 +109,7 @@ bash build_pc.sh compiled "outputs/逃出地下工厂_改版_0.04.exe"
 cp logs/patch_pc.log logs/patch_pc_production.log
 ```
 
-脚本把 24 个 GDC 和 4 个 remap 写入官方 PC 程序的 PCK。每次调用都会覆盖 `logs/patch_pc.log`，请将生产和自测日志分开保留。
+脚本把 25 个 GDC 和 4 个 remap 写入官方 PC 程序的 PCK。每次调用都会覆盖 `logs/patch_pc.log`，请将生产和自测日志分开保留。
 
 ### 4. 隔离自测
 
