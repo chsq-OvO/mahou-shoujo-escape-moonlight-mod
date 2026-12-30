@@ -39,7 +39,7 @@ sign_variant() {
     --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false \
     --out "$final" "$aligned"
   echo "==== apksigner verify $final ===="
-  "$JAVA" -jar "$APKSIGNER" verify --verbose --print-certs --min-sdk-21 "$final" | grep -E 'Verifies|Verified using|Signer #1 certificate (DN|SHA-256)|Number of s'
+  "$JAVA" -jar "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 21 "$final" | grep -E 'Verifies|Verified using|Signer #1 certificate (DN|SHA-256)|Number of s'
   echo "==== sizes ===="
   ls -l "$unsigned" "$aligned" "$final" | awk '{print $5, $9}'
 }
