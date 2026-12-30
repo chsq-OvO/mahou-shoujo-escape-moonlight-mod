@@ -139,6 +139,9 @@ func _ready() -> void:
 	_apply_mode_effects()
 	_select_mode_control()
 	_refresh_row_selection()
+	if actor.body != null and not actor.body.equipment_changed.is_connected(_on_body_equipment_changed):
+		actor.body.equipment_changed.connect(_on_body_equipment_changed)
+	call_deferred("_on_body_equipment_changed")
 	if restored:
 		call_deferred("_notify_view_changed")
 		if status:
@@ -1522,6 +1525,43 @@ func _k9_set_info(target) -> Dictionary:
 				break
 	return {"front": front, "hind": hind, "tail": tail,
 		"count": (1 if front != null else 0) + (1 if hind != null else 0) + (1 if tail != null else 0)}
+
+# The K9 portrait host (mods/k9/ending.gd) is only installed when the run has
+# the K9 收押 term. The workshop can fit K9 in any run, so keep the standalone
+# K9 portrait card attached whenever the real body wears K9 parts. When the
+# official host already added its card, this is a no-op.
+func _on_body_equipment_changed() -> void:
+	if actor == null or actor.body == null or not is_instance_valid(actor.body):
+		return
+	if int(_k9_set_info(actor.body)["count"]) == 0:
+		return
+	_ensure_k9_portrait(actor.body)
+
+func _ensure_k9_portrait(target) -> void:
+	if target == null or actor == null or target != actor.body:
+		return
+	if int(_k9_set_info(target)["count"]) == 0:
+		return
+	var parent = actor.get_parent()
+	if parent == null:
+		return
+	var panel = parent.get_node_or_null("Overlay/Location/CommandPanel")
+	if panel == null or panel.get("portrait") == null:
+		return
+	var host = panel.portrait
+	if host.get_node_or_null("K9Portrait") != null:
+		return
+	var card = preload("res://mods/k9/portrait.gd").new()
+	# Only used for ending.matches(); without the K9 term it is always false.
+	var stand_in = preload("res://mods/k9/ending.gd").new()
+	card.panel = panel
+	card.actor = actor
+	card.ending = stand_in
+	card.tree_exited.connect(func():
+		if is_instance_valid(stand_in):
+			stand_in.free()
+	)
+	host.add_child(card)
 
 # Front/hind paw rows are read-only once that paw is worn: only the tail may
 # be swapped; a missing part may still be filled in, and any row can unload

@@ -221,6 +221,22 @@ func _test_k9_workshop() -> void:
 	_check(not rows["armbinder"]["dot"].text.contains("●") and int(_row_worn_info("armbinder").get("index", -1)) == -1, "the ordinary armbinder row does not claim the K9 paw")
 	_check(_worn_option_index("k9_front", rows["k9_front"]["spec"], b) == plus_i and _worn_option_index("k9_tail", rows["k9_tail"]["spec"], b) == tail_i4, "worn K9 parts map back to their picked options")
 
+	# --- workshop-fitted K9 shows the standalone K9 portrait card --------------
+	# The selftest save has no K9 term active, so mods/k9/ending.gd is not
+	# installed by the player; the workshop has to attach the card itself.
+	var stage = actor.get_parent()
+	var panel = stage.get_node_or_null("Overlay/Location/CommandPanel")
+	_check(panel != null and panel.get("portrait") != null, "the factory command panel exposes the portrait host")
+	var portrait_host = panel.portrait
+	var k9_card = portrait_host.get_node_or_null("K9Portrait")
+	_check(k9_card != null, "wearing the K9 trio through the workshop attaches a K9Portrait card")
+	if k9_card != null:
+		actor.k9_prone = true
+		k9_card.refresh()
+		_check(k9_card.visible and String(k9_card.selected) == "crawl_front_both_tail.png", "the workshop-fitted K9 card shows the packaged crawl-front K9 portrait")
+		actor.k9_prone = false
+		k9_card.refresh()
+
 	# --- locked paws: no single swap; ordinary sleeve/garter cannot replace them
 	_pick("k9_front", light_i)
 	_on_wear("k9_front")
@@ -258,6 +274,11 @@ func _test_k9_workshop() -> void:
 		if it2 != null and int(it2.kind) == int(Binding.Kind.K9_TAIL):
 			tail = it2
 	_check(front != null and hind != null and tail != null, "K9 trio worn again for the unload test")
+	var k9_cards := 0
+	for child in portrait_host.get_children():
+		if String(child.name).contains("K9Portrait"):
+			k9_cards += 1
+	_check(k9_cards == 1, "re-wearing K9 through the workshop keeps exactly one K9 portrait card")
 	front.has_lock = true
 	hind.has_lock = true
 	tail.has_lock = true

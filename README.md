@@ -27,7 +27,7 @@
 ## 其他改动
 
 - 在对局中按 F8 或点暂停菜单的「✦ 月光工坊（F8）」打开控制台。修改器提供 31 项功能及淫纹状态、抽奖币、无限火力三张附加卡。抽奖币支持每次 +100 或清空，内存和所属槽位的文件同步更新。
-- 拘束工坊有 32 个基础行，开启 K9 收押后增至 35 行。支持真实生效、纯外观按槽拦截、搜索、批量操作和三个自存预设。K9 配发先检查冲突。
+- 拘束工坊有 32 个基础行，开启 K9 收押后增至 35 行（仅真实层；纯外观层不含 K9）。K9 前爪、后爪、尾巴三行联动：点任一行「戴上」一次戴齐三件，在身期间前爪/后爪锁定、只允许更换尾巴，任一行「卸下」三件一起卸（强制卸除，无视锁）。支持真实生效、纯外观按槽拦截（非 K9 行）、搜索、批量操作和三个自存预设。K9 配发先检查冲突。工坊给角色戴上的 K9 三件套也会挂载 K9 独立立绘（即使本局未选 K9 收押条例）。
 - 支持触屏布局、立绘放大和转向、局内八格背包、腿环两格储物以及魔法弹和枪械自动对准。移除标题和暂停菜单的郊狼配对入口。保留官方 0.04 社区模组及其他游戏系统。
 
 ## 审核与来源
@@ -128,10 +128,10 @@ bash build_pc.sh compiled_selftest outputs/selftest_auto_0.04.exe selftest \
   "$(cygpath -m "$PWD/selftest/compiled/cosmetic_restraints_selftest.gdc")"
 APPDATA="$(cygpath -w "$PWD/selftest_appdata")" MOONLIGHT_SELFTEST=1 \
   ./outputs/selftest_auto_0.04.exe --headless --quit-after 3600 > logs/selftest_0.04_auto.log 2>&1
-grep -aF '[MSTEST] SUMMARY pass=186 fail=0' logs/selftest_0.04_auto.log
+grep -aF '[MSTEST] SUMMARY pass=190 fail=0' logs/selftest_0.04_auto.log
 ```
 
-**验收目标为 186 项通过、0 项失败**，同时检查日志中无 `SCRIPT ERROR` 或 `Invalid call`。抽奖币路径、读取和还原均按 `_live_slot()` 获取的槽位进行。自测入口仅用于测试程序。正式程序还需单独冒烟检查标题页切档、存档管理、读档、F8、K9 与触屏入口。Android 系统文件选择器、授权及 ZIP 读回需要在设备上确认。
+**验收目标为 190 项通过、0 项失败**，同时检查日志中无 `SCRIPT ERROR` 或 `Invalid call`。抽奖币路径、读取和还原均按 `_live_slot()` 获取的槽位进行。自测入口仅用于测试程序。正式程序还需单独冒烟检查标题页切档、存档管理、读档、F8、K9 与触屏入口。Android 系统文件选择器、授权及 ZIP 读回需要在设备上确认。
 
 ## 致谢与来源
 
