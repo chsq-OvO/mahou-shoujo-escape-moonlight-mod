@@ -9,6 +9,7 @@ const srcDir = process.argv[2];
 const outDir = process.argv[3];
 if (!srcDir || !outDir) throw new Error('usage: node gdc_to_android.js <src_dir> <out_dir>');
 const expected = [
+  'archive_menu.gdc',
   'body_parts.gdc', 'command_panel.gdc', 'cosmetic_restraints.gdc',
   'console_util.gdc', 'foot_placement.gdc', 'hook_trial.gdc', 'inventory.gdc',
   'inventory_bar.gdc', 'pause_menu.gdc', 'player.gdc', 'portrait_panel.gdc',

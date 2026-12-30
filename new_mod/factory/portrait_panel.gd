@@ -101,7 +101,7 @@ var framed := true
 const EggAtlas := preload("res://factory/art/portrait_eggs.png")
 static var egg_frames := {}
 # Display-only chest plates composed at runtime, keyed by the source artwork.
-static var chest_rope_overlays: Dictionary = {}
+static var chest_rope_fronts: Dictionary = {}
 static var chest_belt_overlays: Dictionary = {}
 static var chest_belt_base: Image
 var egg_material := ShaderMaterial.new()
@@ -445,9 +445,8 @@ func show_equipment(body: Body, rope: UpperRope = null) -> void:
 		var worn_set := body.upper_rope
 		# Each rear plate has only a two-hand patch. Never redraw a freed hand.
 		var taped := body.is_worn(Body.Binding.TAPE_OUTER) or Body.Binding.TAPE_HANDS.all(body.is_worn)
-		# The worn front plate never bakes the chest rope in: the independent chest
-		# piece drawn on the chest layer owns that wrap (and its own grade/colour).
-		upper_rope = UpperRope.new(worn_set.front, worn_set.back, worn_set.grade, taped, false, false)
+		var has_wrap := chest_item != null and chest_item.is_chest_rope
+		upper_rope = UpperRope.new(worn_set.front, worn_set.back, worn_set.grade, taped, has_wrap, false)
 		upper_rope.from_equipment = true
 	suit_actor = body.get_parent() if has_suit or upper_rope else null
 	if not suit_actor:
@@ -581,28 +580,14 @@ func show_equipment(body: Body, rope: UpperRope = null) -> void:
 	chest.texture = _belt_frame(ChestLayers, &"chest", int(full), chest_item) if chest_item and chest_item.kind == Body.Binding.Kind.BELT else null
 	if upper_rope:
 		full = false
-		if live_upper:
-			arms.texture = upper_rope.front_frame()
-			chest.texture = null
-			if chest_item and chest_item.is_chest_rope:
-				# Row 0/1 is the plain front tie; row 2/3 adds the chest rope baked
-				# in that frame's own colour. Keep only the added wrap so both the
-				# upper tie's colour and the chest rope's grade stay independent.
-				var rope_plate := _chest_rope_overlay(int(upper_rope.front), int(upper_rope.back), chest_item.level)
-				if rope_plate != null:
-					chest.texture = rope_plate
-				else:
-					# Image decoding unavailable: fall back to the original baked plate.
-					var baked := UpperRope.new(upper_rope.front, upper_rope.back, upper_rope.grade, upper_rope.taped, true, false)
-					baked.from_equipment = true
-					upper_rope = baked
-					arms.texture = upper_rope.front_frame()
-			elif chest_item and chest_item.kind == Body.Binding.Kind.BELT:
-				chest.texture = _chest_belt_overlay(_belt_frame(ChestLayers, &"chest", 0, chest_item))
-		else:
-			# Fitting previews keep their own "chest rope" toggle.
-			arms.texture = upper_rope.front_frame()
-			chest.texture = null
+		# Previews use their own toggle. The original frame also covers decoding failures.
+		var combined: Texture2D
+		chest.texture = null
+		if live_upper and upper_rope.chest:
+			combined = _chest_rope_front(upper_rope.front, upper_rope.back, upper_rope.grade, chest_item.level)
+		elif live_upper and chest_item and chest_item.kind == Body.Binding.Kind.BELT:
+			chest.texture = _chest_belt_overlay(_belt_frame(ChestLayers, &"chest", 0, chest_item))
+		arms.texture = combined if combined != null else upper_rope.front_frame()
 	# The front plate owns its chest wrap. Previewing it must not change the worn motor.
 	var wrapped_chest := chest_item != null and chest_item.is_chest_rope and (live_upper or (upper_rope != null and upper_rope.chest))
 	var show_rings := body.nipple_rings and not suited and not wrapped_chest
@@ -807,41 +792,39 @@ func _belt_frame(sheet: SpriteFrames, animation: StringName, frame: int, binding
 static func _rgba_image(texture: Texture2D) -> Image:
 	if texture == null: return null
 	var image := texture.get_image()
-	if image == null: return null
-	if image.is_compressed():
-		image.decompress()
+	if image == null or image.is_empty(): return null
+	if image.is_compressed() and image.decompress() != OK: return null
 	if image.get_format() != Image.FORMAT_RGBA8:
 		image.convert(Image.FORMAT_RGBA8)
 	return image
 
-# Compose a transparent chest-rope plate from the two baked rope front plates
-# (row 0/1 without the chest wrap, row 2/3 with it, same torso and upper tie).
-static func _chest_rope_overlay(front: int, back: int, chest_grade: int) -> Texture2D:
+# Composite before filtering so the wrap samples the upper plate at its edges.
+static func _chest_rope_front(front: int, back: int, upper_grade: int, chest_grade: int) -> Texture2D:
 	var straight := int(back == Body.Upper.Back.STRAIGHT)
-	var col := front * 3 + clampi(chest_grade, 2, 4) - 2
-	var key := "%d:%d" % [col, straight]
-	if chest_rope_overlays.has(key): return chest_rope_overlays[key]
+	var upper_col := front * 3 + clampi(upper_grade, 2, 4) - 2
+	var chest_col := front * 3 + clampi(chest_grade, 2, 4) - 2
+	var key := Vector3i(upper_col, chest_col, straight)
+	if chest_rope_fronts.has(key): return chest_rope_fronts[key]
 	var atlas := _rgba_image(RopeFront)
 	if atlas == null: return null
-	var plain := atlas.get_region(Rect2i(col * 662, 8 + straight * 544, 662, 528))
-	var wrapped := atlas.get_region(Rect2i(col * 662, 8 + (straight + 2) * 544, 662, 528))
-	if plain == null or wrapped == null: return null
-	var overlay := Image.create(662, 528, false, Image.FORMAT_RGBA8)
+	var row := 8 + straight * 544
+	var combined := atlas.get_region(Rect2i(upper_col * 662, row, 662, 528))
+	var plain := atlas.get_region(Rect2i(chest_col * 662, row, 662, 528))
+	var wrapped := atlas.get_region(Rect2i(chest_col * 662, row + 2 * 544, 662, 528))
+	if combined == null or plain == null or wrapped == null: return null
 	for y in 528:
 		for x in 662:
 			var a := plain.get_pixel(x, y)
 			var b := wrapped.get_pixel(x, y)
-			# Ignore the single-level colour drift of the source export.
-			var delta := maxf(maxf(absf(a.r - b.r), absf(a.g - b.g)), maxf(absf(a.b - b.b), absf(a.a - b.a)))
-			if delta >= 4.0 / 255.0:
-				overlay.set_pixel(x, y, b)
-	overlay.generate_mipmaps()
-	var texture := ImageTexture.create_from_image(overlay)
+			# Compare within the chest grade, ignoring export drift below 4/255.
+			if absi(a.r8 - b.r8) >= 4 or absi(a.g8 - b.g8) >= 4 or absi(a.b8 - b.b8) >= 4 or absi(a.a8 - b.a8) >= 4:
+				combined.set_pixel(x, y, b)
+	combined.generate_mipmaps()
 	var plate := AtlasTexture.new()
-	plate.atlas = texture
+	plate.atlas = ImageTexture.create_from_image(combined)
 	plate.region = Rect2(0, 0, 662, 528)
 	plate.margin = Rect2(Vector2(0, 408), StandingLayer.CANVAS - Vector2(662, 528))
-	chest_rope_overlays[key] = plate
+	chest_rope_fronts[key] = plate
 	return plate
 
 # The chest-belt frames are baked relative to a reference portrait that also
@@ -889,6 +872,10 @@ static func _chest_belt_overlay(frame: Texture2D) -> Texture2D:
 			var c := patch.get_pixel(x, y)
 			if c.a <= 0.0: continue
 			overlay.set_pixel(x, y, c)
+	# fix_alpha_edges also recolours faint pixels. Restore every nonzero alpha texel.
+	var original := overlay.duplicate() as Image
+	overlay.fix_alpha_edges()
+	overlay.blit_rect_mask(original, original, Rect2i(Vector2i.ZERO, region.size), Vector2i.ZERO)
 	overlay.generate_mipmaps()
 	var texture := ImageTexture.create_from_image(overlay)
 	var plate := AtlasTexture.new()
