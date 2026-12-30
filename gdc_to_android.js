@@ -17,6 +17,7 @@ const expected = [
   'factory.gdc', 'title_screen.gdc', 'distribution.gdc',
   'escape_progress.gdc', 'escape_report.gdc', 'run_state.gdc',
   'save_menu.gdc', 'save_transfer_test.gdc', 'talent_menu.gdc',
+  'posture_controls.gdc', 'gate_rules.gdc', 'techniques.gdc', 'portrait_rules.gdc',
 ];
 
 fs.rmSync(outDir, { recursive: true, force: true });

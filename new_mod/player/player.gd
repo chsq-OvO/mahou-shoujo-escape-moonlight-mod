@@ -429,7 +429,7 @@ var k9_prone: bool:
 	set(value): set_meta(&"k9_prone", value)
 
 func k9_lie_down() -> void:
-	if not Body.K9.can_lie_down(self): return
+	if not k9_can_lie_down(): return
 	var at := _posture_center(Posture.SUPINE, marker.global_rotation)
 	if at == Vector2.INF:
 		action_reported.emit("空间不足，无法趴下", &"blocked")
@@ -546,6 +546,8 @@ func _ready() -> void:
 	cosmetic_ui = preload("res://factory/cosmetic_restraints.gd").new()
 	cosmetic_ui.name = "CosmeticRestraints"
 	add_child(cosmetic_ui)
+	cosmetic_body.equipment_changed.connect(_sync_k9_posture)
+	_sync_k9_posture.call_deferred()
 
 # The standing portrait renders this twin while any display-only restraint is shown.
 # Gameplay code keeps reading the real body, so these never reach a rule or a save.
@@ -557,6 +559,55 @@ func view_body() -> Body:
 	if cosmetic_body and not cosmetic_body._worn.is_empty():
 		return cosmetic_body
 	return body
+
+# K9 worn on the pure-appearance twin makes the character really crawl: posture,
+# prone, falling and the K9 portrait follow the twin's K9 set just like a real
+# one. Only the posture-side rules are shared. The real body keeps its hand/foot
+# contact and hand capacity (hands and feet may still use items), and
+# movement_speed keeps reading the real body, so the K9 crawl divisor never
+# applies to appearance K9 (不减速).
+func appearance_k9_active() -> bool:
+	return (cosmetic_ui != null and cosmetic_body != null
+		and not cosmetic_ui.uses_real_body()
+		and bool(preload("res://factory/display_options.gd").k9_enabled)
+		and Body.K9.present(cosmetic_body))
+
+func k9_active() -> bool:
+	return Body.K9.active(body) or appearance_k9_active()
+
+func k9_no_feet() -> bool:
+	return Body.K9.no_feet(body) or (appearance_k9_active() and Body.K9.no_feet(cosmetic_body))
+
+# Used by the FREE_HANDS gate: K9 rules still count the front paw as bound even
+# though item use stays available on the real body.
+func k9_appearance_front() -> bool:
+	return appearance_k9_active() and Body.K9.front(cosmetic_body)
+
+func k9_can_lie_down() -> bool:
+	return (k9_active() and not k9_prone and not locked and not capture_arm
+		and posture_target < 0 and not step.active and not escape.target
+		and not (bed and bed.transferring))
+
+# The K9 portrait resolves against this body: the twin while appearance K9 is
+# shown, otherwise the real body (which may also carry real K9).
+func k9_portrait_body() -> Body:
+	if appearance_k9_active():
+		return cosmetic_body
+	return body
+
+# Body.K9.sync_posture, but posture flags also see appearance K9.
+func _sync_k9_posture() -> void:
+	if k9_prone and not k9_active():
+		k9_prone = false
+		posture_changed.emit(posture)
+	if not k9_no_feet():
+		return
+	if _pending_posture == Posture.STANDING:
+		_pending_posture = -1
+	if posture == Posture.STANDING or posture_target == Posture.STANDING:
+		_interrupt_movement()
+		if posture == Posture.STANDING:
+			apply_fitted_posture(Posture.SITTING, global_position)
 
 func _has_restraint_expression() -> bool:
 	return body.restraint_count > 0 or not body.active_gear.is_empty() or body.wearing_heels
@@ -642,7 +693,7 @@ func _initial_slip() -> float:
 	return current_dexterity * Talents.Skills.SLIP_PER_DEX[build.skill(&"contortion")]
 
 func _equipment_changed() -> void:
-	Body.K9.sync_posture(self)
+	_sync_k9_posture()
 	# Equipment changes are announced after replacement, so a displaced garter
 	# can release its contents even if the new binding provides the same slots.
 	if body.wears_garter():
@@ -1340,8 +1391,8 @@ func _heels_block_rising(target: Posture) -> bool:
 
 func _posture_path(value: Posture) -> bool:
 	if k9_prone: return value == Posture.SUPINE
-	if value == Posture.STANDING and Body.K9.no_feet(body): return false
-	if posture == Posture.SITTING and value == Posture.CROUCHING and Body.K9.active(body): return true
+	if value == Posture.STANDING and k9_no_feet(): return false
+	if posture == Posture.SITTING and value == Posture.CROUCHING and k9_active(): return true
 	match posture:
 		Posture.STANDING: return value in [Posture.CROUCHING, Posture.SITTING]
 		Posture.CROUCHING: return value in [Posture.STANDING, Posture.SITTING]
@@ -1407,7 +1458,7 @@ func set_posture(value: Posture, automatic := false) -> void:
 			k9_prone = false
 			posture_changed.emit(posture)
 		return
-	if value == Posture.STANDING and Body.K9.no_feet(body):
+	if value == Posture.STANDING and k9_no_feet():
 		action_reported.emit("后爪套限制站立", &"blocked")
 		return
 	if not automatic and value == posture:
@@ -1539,7 +1590,7 @@ func _fit_landing(pose: Posture) -> void:
 		apply_fitted_posture(pose, landing.origin)
 
 func apply_fitted_posture(value: Posture, at: Vector2) -> void:
-	if value == Posture.STANDING and Body.K9.no_feet(body): value = Posture.SITTING
+	if value == Posture.STANDING and k9_no_feet(): value = Posture.SITTING
 	if value != Posture.SUPINE and k9_prone: k9_prone = false
 	_travel_reported = false
 	if value != posture:
@@ -1750,7 +1801,7 @@ func part_heights(part: StringName) -> int:
 
 func _contact_heights(profile: StringName, pose: Posture = posture) -> int:
 	if Body.K9.contact_blocked(body, profile): return 0
-	if pose == Posture.SUPINE and profile == &"mouth" and Body.K9.active(body): return supported_heights(Item.Height.LOW)
+	if pose == Posture.SUPINE and profile == &"mouth" and k9_active(): return supported_heights(Item.Height.LOW)
 	if on_stool and pose == Posture.SITTING:
 		var standing := Contact.heights(profile, Posture.STANDING, body.arm_grade, body.upper_back_method)
 		return Contact.MID if standing == Contact.HIGH else standing & ~Contact.HIGH
@@ -2626,7 +2677,7 @@ func _land_fall(landing: Posture, trigger_equipment: bool, hook_broke := false) 
 		var dropped := inventory.remove_at(slot)
 		if dropped:
 			fall_item_dropped.emit(dropped)
-	var prone := Body.K9.active(body)
+	var prone := k9_active()
 	if prone: landing = Posture.SUPINE
 	if posture != landing:
 		_fit_landing(landing)

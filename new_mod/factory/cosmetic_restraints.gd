@@ -7,7 +7,9 @@ extends Node
 #   MODE_REAL：直接写 actor.body（真实生效并随游戏存档）。
 #   MODE_PURE：只写 display-only 双胞胎 cosmetic_body；同时给真实 body 装上
 #              slot 级屏蔽：本次施加/覆盖会触及的槽位里，凡是外观层已占用的
-#              就整次拦截，外观没穿的空槽照常放行。
+#              就整次拦截，外观没穿的空槽照常放行。纯外观层也可以戴 K9：
+#              外观 K9 让角色真的爬/不能站（player.gd 按层取 K9 状态），
+#              手脚道具与爬行减速不跟；全身衣和门禁等其余 K9 规则照旧。
 # 修改器始终只作用于真实身体。
 #
 # 改版源码仓库（GPL-3.0-only）：https://github.com/chsq-OvO/mahou-shoujo-escape-moonlight-mod
@@ -117,6 +119,7 @@ var _empty_label: Label
 var _preset_hint: Label
 var _panel_message := ""
 var _layout_retry := 0
+var _k9_portrait_deferred := false
 
 func uses_real_body() -> bool:
 	return mode == MODE_REAL
@@ -141,6 +144,8 @@ func _ready() -> void:
 	_refresh_row_selection()
 	if actor.body != null and not actor.body.equipment_changed.is_connected(_on_body_equipment_changed):
 		actor.body.equipment_changed.connect(_on_body_equipment_changed)
+	if cosmetic != null and not cosmetic.equipment_changed.is_connected(_on_body_equipment_changed):
+		cosmetic.equipment_changed.connect(_on_body_equipment_changed)
 	call_deferred("_on_body_equipment_changed")
 	if restored:
 		call_deferred("_notify_view_changed")
@@ -419,6 +424,8 @@ func _apply_mode_effects() -> void:
 		return
 	var b = actor.body
 	b.set("block_new_bindings", false)
+	# Pure-appearance K9 also forbids the real body's full-body suit (K9 rule).
+	b.set("k9_block_source", cosmetic if (mode == MODE_PURE and Options.k9_enabled) else null)
 	if util != null:
 		util.set_pure_mode(mode == MODE_PURE)
 	else:
@@ -1226,7 +1233,7 @@ func _sync_card(key: String) -> void:
 	else:
 		state_label.text = ("已穿：" + worn_name) if active else ""
 	var action: Button = r["action"]
-	if _is_k9_row(key) and _k9_real_mode():
+	if _is_k9_row(key) and _k9_enabled():
 		# K9 三行联动：前/后爪在身时锁定，只允许换尾巴；任一行「卸下」都整套卸。
 		var k9_info := _k9_set_info(_target_body())
 		var k9_any: bool = int(k9_info["count"]) > 0
@@ -1295,9 +1302,9 @@ func _apply_filter() -> void:
 		allowed = W_CAT_KEYS[_cat]
 	# K9 rows follow the external community-mod switch (社区模组 → K9 收押).
 	# While it is off they are not counted, not searchable and not shown.
-	# They are only offered on the real body layer; pure appearance carries no
-	# K9 (K9 also changes movement/posture, which a look-only layer cannot).
-	var k9_on: bool = Options.k9_enabled and mode == MODE_REAL
+	# K9 rows are offered on both layers while the community mod is on. On the
+	# pure layer they drive the twin and make the character really crawl.
+	var k9_on: bool = Options.k9_enabled
 	var total := 0
 	for key in rows:
 		var r: Dictionary = rows[key]
@@ -1499,11 +1506,11 @@ func _right_catalog() -> Array:
 func _is_k9_row(key: String) -> bool:
 	return key in K9_ROW_KEYS
 
-func _k9_real_mode() -> bool:
-	return actor != null and mode == MODE_REAL and Options.k9_enabled
+func _k9_enabled() -> bool:
+	return actor != null and Options.k9_enabled
 
 func _k9_target_enabled(target) -> bool:
-	return actor != null and target != null and target == actor.body and Options.k9_enabled
+	return actor != null and target != null and Options.k9_enabled and (target == actor.body or target == actor.cosmetic_body)
 
 # Real-body K9 parts actually worn. Kind-checked, so a normal sleeve in the
 # armbinder slot is never mistaken for a K9 paw.
@@ -1527,28 +1534,45 @@ func _k9_set_info(target) -> Dictionary:
 		"count": (1 if front != null else 0) + (1 if hind != null else 0) + (1 if tail != null else 0)}
 
 # The K9 portrait host (mods/k9/ending.gd) is only installed when the run has
-# the K9 收押 term. The workshop can fit K9 in any run, so keep the standalone
-# K9 portrait card attached whenever the real body wears K9 parts. When the
-# official host already added its card, this is a no-op.
+# the K9 收押 term. The workshop can fit K9 on either layer in any run, so keep
+# the standalone K9 portrait card attached whenever the displayed K9 body wears
+# K9 parts. When the official host already added its card, this is a no-op.
 func _on_body_equipment_changed() -> void:
+	_k9_portrait_sync()
+
+func _k9_portrait_sync() -> void:
 	if actor == null or actor.body == null or not is_instance_valid(actor.body):
 		return
-	if int(_k9_set_info(actor.body)["count"]) == 0:
+	var target = actor.k9_portrait_body() if actor.has_method("k9_portrait_body") else actor.body
+	if target == null or int(_k9_set_info(target)["count"]) == 0:
 		return
-	_ensure_k9_portrait(actor.body)
+	var host = _k9_portrait_host()
+	if host == null or host.get_node_or_null("K9Portrait") != null:
+		return
+	# In a run with the K9 收押 term, official ending.gd adds its own card in a
+	# deferred watch queued when the player was created. Let it run first (one
+	# deferred retry) so the workshop never creates a second K9Portrait.
+	if actor.get_node_or_null("K9Ending") != null and not _k9_portrait_deferred:
+		_k9_portrait_deferred = true
+		_k9_portrait_sync.call_deferred()
+		return
+	_k9_portrait_deferred = false
+	_ensure_k9_portrait(host)
 
-func _ensure_k9_portrait(target) -> void:
-	if target == null or actor == null or target != actor.body:
-		return
-	if int(_k9_set_info(target)["count"]) == 0:
-		return
+func _k9_portrait_host():
+	if actor == null:
+		return null
 	var parent = actor.get_parent()
 	if parent == null:
-		return
+		return null
 	var panel = parent.get_node_or_null("Overlay/Location/CommandPanel")
 	if panel == null or panel.get("portrait") == null:
+		return null
+	return panel.portrait
+
+func _ensure_k9_portrait(host) -> void:
+	if host == null:
 		return
-	var host = panel.portrait
 	if host.get_node_or_null("K9Portrait") != null:
 		return
 	var card = preload("res://mods/k9/portrait.gd").new()
@@ -1569,7 +1593,7 @@ func _ensure_k9_portrait(target) -> void:
 func _k9_paw_row_locked(key: String) -> bool:
 	if key != "k9_front" and key != "k9_hind":
 		return false
-	if not _k9_real_mode():
+	if not _k9_enabled():
 		return false
 	var info := _k9_set_info(_target_body())
 	return info["front"] != null if key == "k9_front" else info["hind"] != null
@@ -1635,6 +1659,9 @@ func _wear_k9_set(target) -> String:
 func _k9_paw_precheck(target, option: Dictionary, spec: Dictionary) -> String:
 	if target == null:
 		return "当前没有可作用的身体"
+	var suit_reason := _k9_suit_guard(target)
+	if suit_reason != "":
+		return suit_reason
 	var kind := int(option.get("kind", -1))
 	var slot := StringName(spec.get("slot", &""))
 	if target.is_worn(Binding.SUIT_FRONT):
@@ -1655,6 +1682,9 @@ func _k9_paw_precheck(target, option: Dictionary, spec: Dictionary) -> String:
 func _k9_tail_precheck(target) -> String:
 	if target == null:
 		return "当前没有可作用的身体"
+	var suit_reason := _k9_suit_guard(target)
+	if suit_reason != "":
+		return suit_reason
 	if target.blocked_by_chastity(&"anus_inner") or target.covered_by_suit(&"anus_inner"):
 		return "贞操带/全身衣挡住了后庭，无法佩戴 K9 尾巴"
 	var has_tail := false
@@ -1664,6 +1694,16 @@ func _k9_tail_precheck(target) -> String:
 			has_tail = true
 	if not has_tail and target.egg_slots(&"").size() >= Binding.EGG_SLOTS.size():
 		return "跳蛋槽已满（3 个都被占用）；先清掉一个再戴 K9 尾巴"
+	return ""
+
+# K9 cannot share the character with a full-body suit. The twin's own suit is
+# caught by the existing checks; in pure mode also refuse to add appearance K9
+# while the real body wears a suit (K9 and suit would render as one character).
+func _k9_suit_guard(target) -> String:
+	if actor == null or target == null:
+		return ""
+	if target != actor.body and actor.body != null and actor.body.is_worn(Binding.SUIT_FRONT):
+		return "真实身体穿着全身衣：K9 与全身衣不能共存，请先脱下全身衣"
 	return ""
 
 func _erase_row(spec: Dictionary, target = null) -> void:
@@ -1723,9 +1763,6 @@ func _on_wear(key: String) -> void:
 		if not Options.k9_enabled:
 			notify("K9 收押模组未启用（标题页 → 社区模组 → K9 收押）")
 			return
-		if not _k9_real_mode():
-			notify("K9 不参与纯外观层：请切回真实层再操作")
-			return
 		var k9_info := _k9_set_info(_target_body())
 		if int(k9_info["count"]) == 0:
 			# 三行联动：初始佩戴一次戴齐前爪、后爪、尾巴
@@ -1782,13 +1819,13 @@ func _wear_option(spec: Dictionary, option: Dictionary, target = null) -> bool:
 		return false
 	var special := String(spec.get("special", ""))
 	if special == "k9_front" or special == "k9_hind" or special == "k9_tail":
-		# K9 lives on the real body only; pure appearance deliberately carries none.
-		if not _k9_real_mode() or target != actor.body:
+		# K9 is available on either layer (real body or the pure-appearance twin).
+		if not Options.k9_enabled or (target != actor.body and target != actor.cosmetic_body):
 			return false
 	else:
 		# While a K9 paw sits in its slot, the ordinary sleeve/garter rows must
 		# not quietly replace it: old gear is removed only as a whole K9 set.
-		if target == actor.body:
+		if target != null:
 			var guard_slot := StringName(spec.get("slot", &""))
 			if guard_slot == &"armbinder" or guard_slot == &"thigh_root":
 				var guard_item = target.binding_at(guard_slot)
@@ -2119,9 +2156,6 @@ func _on_remove(key: String) -> void:
 	var spec: Dictionary = rows[key]["spec"]
 	if _is_k9_row(key):
 		if not Options.k9_enabled:
-			return
-		if not _k9_real_mode():
-			notify("K9 不参与纯外观层：请切回真实层再操作")
 			return
 		var removed := _erase_k9_set(_target_body())
 		_after_change("已卸下 K9 三件套（前爪、后爪、尾巴；强制卸除，无视锁）" if removed else "K9 三件套不在身")

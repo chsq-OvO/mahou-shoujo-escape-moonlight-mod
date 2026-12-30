@@ -18,6 +18,14 @@ var block_new_bindings := false
 # part of the same fitting); if any of those slots is occupied in the twin, the
 # whole application is refused. Slots the twin does not occupy pass through.
 var cosmetic_block_source = null
+# Moonlight mod: while pure-appearance K9 is worn on the twin, the real body also
+# follows K9's "no full-body suit while K9 is present" rule. Only the suit and
+# iron-suit checks consult this; item contact and hand capacity do not.
+var k9_block_source = null
+
+func _k9_present() -> bool:
+	if K9.present(self): return true
+	return k9_block_source != null and is_instance_valid(k9_block_source) and K9.present(k9_block_source)
 
 const Contact := preload("res://player/body_contact.gd")
 const Binding := preload("res://player/restraint.gd")
@@ -614,11 +622,11 @@ var wearing_stocks: bool:
 		return ankle != null and ankle.kind == Binding.Kind.ANKLE_STOCKS
 
 func can_wear_suit() -> bool:
-	if K9.present(self): return false
+	if _k9_present(): return false
 	return not wearing_stocks and (not upper_rope or upper_back_method in [-1, Upper.Back.STRAIGHT] or wearing_prayer_bag())
 
 func fit_iron_suit() -> void:
-	if K9.present(self): return
+	if _k9_present(): return
 	if sealed_suit: return
 	if is_worn(Binding.SUIT_FRONT): _remove_binding(Binding.SUIT_FRONT)
 	if wearing_stocks: _remove_binding(&"ankle")

@@ -3,7 +3,7 @@
 《魔法少女又白给了 · 逃出地下工厂》的非官方改版源码。工程以 [Nerou2 的官方 0.04](https://github.com/Nerou2/mahou-shoujo-escape-godot/tree/cf290934b2933574468485ffbbedd488642956ed) 为基线，沿用 0.03-fix4 改版的手机界面和工坊，现已合入存档管理与多槽位。版本仍为 **0.04**。仓库提供源码、自测、构建脚本、补丁和文档，运行时需自备官方底包。
 
 - [存档导入导出与多槽位说明](docs/0.04_存档导入导出与多槽位说明.md) 介绍如何换设备、恢复个人档和安全清理槽位。
-- [完整改动说明](docs/0.04_完整改动说明.md) 汇总相对官方版的功能、25 个脚本的分工与移植来源。
+- [完整改动说明](docs/0.04_完整改动说明.md) 汇总相对官方版的功能、29 个脚本的分工与移植来源。
 - [补丁清单与验证方法](patches/README.md) 提供逐文件行数、应用命令和逐字节比较步骤。
 
 ## 存档管理
@@ -27,12 +27,12 @@
 ## 其他改动
 
 - 在对局中按 F8 或点暂停菜单的「✦ 月光工坊（F8）」打开控制台。修改器提供 31 项功能及淫纹状态、抽奖币、无限火力三张附加卡。抽奖币支持每次 +100 或清空，内存和所属槽位的文件同步更新。
-- 拘束工坊有 32 个基础行，开启 K9 收押后增至 35 行（仅真实层；纯外观层不含 K9）。K9 前爪、后爪、尾巴三行联动：点任一行「戴上」一次戴齐三件，在身期间前爪/后爪锁定、只允许更换尾巴，任一行「卸下」三件一起卸（强制卸除，无视锁）。支持真实生效、纯外观按槽拦截（非 K9 行）、搜索、批量操作和三个自存预设。K9 配发先检查冲突。工坊给角色戴上的 K9 三件套也会挂载 K9 独立立绘（即使本局未选 K9 收押条例）。
+- 拘束工坊有 32 个基础行，开启 K9 收押后增至 35 行（真实层与纯外观层都有 K9）。K9 前爪、后爪、尾巴三行联动：点任一行「戴上」一次戴齐三件，在身期间前爪/后爪锁定、只允许更换尾巴，任一行「卸下」三件一起卸（强制卸除，无视锁）。纯外观层的 K9 会让角色真的按 K9 姿势活动：有后爪时不能站立，可坐/蹲/爬行/趴下，摔倒直接趴下；手和脚仍可使用道具（不套用 K9 的手/脚接触禁用与手容量），爬行不套用 K9 的 ÷6/÷12 减速（仍按普通仰卧 0.25 倍移动）；其余 K9 规则照旧（禁穿全身衣与铁男装束、FREE_HANDS/FREE_FEET 门禁、趴下时不能抓取物品等）。K9 收押结局与巡逻收押事件链仍只认真实身体上的 K9。支持真实生效、纯外观按槽拦截、搜索、批量操作和三个自存预设。工坊戴上的 K9 三件套（任一层）也会挂载 K9 独立立绘（即使本局未选 K9 收押条例）。
 - 支持触屏布局、立绘放大和转向、局内八格背包、腿环两格储物以及魔法弹和枪械自动对准。移除标题和暂停菜单的郊狼配对入口。保留官方 0.04 社区模组及其他游戏系统。
 
 ## 审核与来源
 
-`new_mod/` 保持游戏内相对路径，可按路径覆盖上游 0.04 源码树。也可在 LF 化的上游副本依次应用 [21 个官方文件修改](patches/changed-official-21.patch) 和 [4 个新增文件](patches/new-files-4.patch)。两种方式应得到逐字节一致的 25 个脚本。`factory/save_transfer_test.gd` 是正式存档管理面板，保留验收时使用的资源名。
+`new_mod/` 保持游戏内相对路径，可按路径覆盖上游 0.04 源码树。也可在 LF 化的上游副本依次应用 [25 个官方文件修改](patches/changed-official-25.patch) 和 [4 个新增文件](patches/new-files-4.patch)。两种方式应得到逐字节一致的 29 个脚本。`factory/save_transfer_test.gd` 是正式存档管理面板，保留验收时使用的资源名。
 
 正式名称为「逃出地下工厂_改版_0.04」。Android 共存包使用 `org.mahou.escape.modpack` 和「地下工厂改版」。覆盖安装须沿用相同签名。`factory/cosmetic_restraints.gd` 顶部的 `SOURCE_REPOSITORY` 指向本仓库，供离线核对来源，不触发联网。随包 `SOURCE.txt` 可用于核对具体发布版本。[历史开发记录](docs/) 中的编译数量、自测结果及成品信息仅对应各自记录的版本。
 
@@ -62,7 +62,7 @@
   apk/tools/                     Android 工具，可由环境变量指定
 ```
 
-### 1. 编译 25 个生产脚本并生成 4 个 remap
+### 1. 编译 29 个生产脚本并生成 4 个 remap
 
 先将环境变量 `PYTHON` 设为 Python 3 解释器的绝对路径。下列命令使用独立的编译目录和日志目录。若已有旧构建，请先移走旧 GDC，避免将旧字节码误作本次产物。`patches/README.md` 列出完整清单。
 
@@ -77,13 +77,13 @@ compile_gd() {
     --bytecode=4.5.0-stable --output="$(cygpath -m "$PWD/$2")"
 }
 mapfile -t scripts < <(find new_mod -type f -name '*.gd' | sort)
-test "${#scripts[@]}" -eq 25
+test "${#scripts[@]}" -eq 29
 : > logs/compile.log
 for f in "${scripts[@]}"; do
   compile_gd "$f" compiled >> logs/compile.log 2>&1
   test -s "compiled/$(basename "$f" .gd).gdc"
 done
-test "$(grep -ao 'Compilation complete' logs/compile.log | wc -l)" -eq 25
+test "$(grep -ao 'Compilation complete' logs/compile.log | wc -l)" -eq 29
 for rel in factory/cosmetic_restraints factory/moonlight_console/trainer \
            factory/moonlight_console/console_util factory/save_transfer_test; do
   printf '[remap]\n\npath="res://%s.gdc"\n' "$rel" > "compiled/${rel##*/}.gd.remap"
@@ -102,7 +102,7 @@ bash sign_apk.sh
 "$PYTHON" -B -X utf8 verify_apks.py
 ```
 
-转换器会重建 `compiled_android/`，因此 remap 要在转换后复制。构建以官方 4519 项 sparse 索引为基准，替换 21 个 GDC，新增 4 个 GDC 和 4 个 remap，合计 **4527 项**。`apk_out/unsigned-coexist.apk` 和 `apk_out/final-coexist.apk` 均须通过 CRC、文件集合、索引、25 个字节码文件、4 个 remap、官方未改条目、包名和标签核对。签名验证另见 `sign_apk.sh` 的 apksigner 输出。
+转换器会重建 `compiled_android/`，因此 remap 要在转换后复制。构建以官方 4519 项 sparse 索引为基准，替换 25 个 GDC，新增 4 个 GDC 和 4 个 remap，合计 **4527 项**。`apk_out/unsigned-coexist.apk` 和 `apk_out/final-coexist.apk` 均须通过 CRC、文件集合、索引、29 个字节码文件、4 个 remap、官方未改条目、包名和标签核对。签名验证另见 `sign_apk.sh` 的 apksigner 输出。
 
 ### 3. PC 正式版
 
@@ -111,7 +111,7 @@ bash build_pc.sh compiled "outputs/逃出地下工厂_改版_0.04.exe"
 cp logs/patch_pc.log logs/patch_pc_production.log
 ```
 
-脚本把 25 个 GDC 和 4 个 remap 写入官方 PC 程序的 PCK。每次调用都会覆盖 `logs/patch_pc.log`，请将生产和自测日志分开保留。
+脚本把 29 个 GDC 和 4 个 remap 写入官方 PC 程序的 PCK。每次调用都会覆盖 `logs/patch_pc.log`，请将生产和自测日志分开保留。
 
 ### 4. 隔离自测
 
@@ -128,10 +128,10 @@ bash build_pc.sh compiled_selftest outputs/selftest_auto_0.04.exe selftest \
   "$(cygpath -m "$PWD/selftest/compiled/cosmetic_restraints_selftest.gdc")"
 APPDATA="$(cygpath -w "$PWD/selftest_appdata")" MOONLIGHT_SELFTEST=1 \
   ./outputs/selftest_auto_0.04.exe --headless --quit-after 3600 > logs/selftest_0.04_auto.log 2>&1
-grep -aF '[MSTEST] SUMMARY pass=190 fail=0' logs/selftest_0.04_auto.log
+grep -aF '[MSTEST] SUMMARY pass=213 fail=0' logs/selftest_0.04_auto.log
 ```
 
-**验收目标为 190 项通过、0 项失败**，同时检查日志中无 `SCRIPT ERROR` 或 `Invalid call`。抽奖币路径、读取和还原均按 `_live_slot()` 获取的槽位进行。自测入口仅用于测试程序。正式程序还需单独冒烟检查标题页切档、存档管理、读档、F8、K9 与触屏入口。Android 系统文件选择器、授权及 ZIP 读回需要在设备上确认。
+**验收目标为 213 项通过、0 项失败**，同时检查日志中无 `SCRIPT ERROR` 或 `Invalid call`。抽奖币路径、读取和还原均按 `_live_slot()` 获取的槽位进行。自测入口仅用于测试程序。正式程序还需单独冒烟检查标题页切档、存档管理、读档、F8、K9 与触屏入口。Android 系统文件选择器、授权及 ZIP 读回需要在设备上确认。
 
 ## 致谢与来源
 

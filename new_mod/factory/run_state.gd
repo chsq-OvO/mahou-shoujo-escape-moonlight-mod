@@ -310,7 +310,7 @@ static func restore(stage) -> void:
 	_restore_actor(stage.player,data.actor)
 	if data.has("k9"):
 		stage.player.set_meta(&"k9_ack", data.k9.ack)
-		if data.k9.prone and stage.player.body.K9.active(stage.player.body):
+		if data.k9.prone and stage.player.k9_active():
 			stage.player.k9_prone = true
 			stage.player.apply_fitted_posture(stage.player.Posture.SUPINE, stage.player.global_position)
 	if stage.layout_revision < 4:

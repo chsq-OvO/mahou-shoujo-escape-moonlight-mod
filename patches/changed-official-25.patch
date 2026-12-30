@@ -2066,6 +2066,24 @@ index 54c4fda..487a8cc 100644
  	motion.seek(0.0)
  	_icon.texture = item.icon
  	_elapsed = 0.0
+diff --git a/factory/gate_rules.gd b/factory/gate_rules.gd
+index 3442014..b7ec99f 100644
+--- a/factory/gate_rules.gd
++++ b/factory/gate_rules.gd
+@@ -107,8 +107,11 @@ func status(rule: int, p: Actor, encounter, code: StringName, crossing := false,
+ 	var ok := false
+ 	match rule:
+ 		Rule.WRISTS: ok = body.covered_by_suit(&"wrist") or body.is_worn(&"wrist") or body.is_worn(body.Upper.WRIST_SLOT) or body.jacket_wrist() or body.is_worn(&"armbinder")
+-		Rule.FREE_HANDS: ok = not body.hands_bound and body.hand_capacity == 2
+-		Rule.FREE_FEET: ok = not body.feet_bound and not body.ankles_together and not Actor.Body.K9.no_feet(body)
++		# Appearance-layer K9 follows the K9 gate rules too (its front paw still
++		# counts as bound hands, its hind paw still forbids free feet); only the
++		# item-use contact and the crawl speed are exempted in player.gd.
++		Rule.FREE_HANDS: ok = not body.hands_bound and body.hand_capacity == 2 and not p.k9_appearance_front()
++		Rule.FREE_FEET: ok = not body.feet_bound and not body.ankles_together and not p.k9_no_feet()
+ 		Rule.NO_CUFFS: ok = not _metal_cuffs(body)
+ 		Rule.LEGS: ok = _legs(body)
+ 		Rule.ANKLES: ok = body.covered_by_suit(&"ankle") or body.is_worn(&"ankle")
 diff --git a/factory/hook_trial.gd b/factory/hook_trial.gd
 index 6661631..f5a38be 100644
 --- a/factory/hook_trial.gd
@@ -2528,8 +2546,75 @@ index ab25b99..ef3f984 100644
  func refresh_expression(body: Body) -> void:
  	var actor := body.get_parent()
  	mark.visible = actor != null and figure.texture not in [SuitArt,SuitIIArt] and actor.pleasure.marked
+diff --git a/factory/posture_controls.gd b/factory/posture_controls.gd
+index f07dcfa..dd85f47 100644
+--- a/factory/posture_controls.gd
++++ b/factory/posture_controls.gd
+@@ -90,7 +90,7 @@ func _ready() -> void:
+ 	_refresh_actions()
+ 
+ func _pad_up_pose() -> Actor.Posture:
+-	if Actor.Body.K9.no_feet(player.body): return Actor.Posture.CROUCHING
++	if player.k9_no_feet(): return Actor.Posture.CROUCHING
+ 	return Actor.Posture.CROUCHING if player.posture == Actor.Posture.STANDING else Actor.Posture.STANDING
+ 
+ func _labels() -> void:
+@@ -98,7 +98,7 @@ func _labels() -> void:
+ 		var shortcut: String = option[3] if device.using_gamepad else Keys.label(option[1])
+ 		var inactive_up: bool = device.using_gamepad and option[3] == "↑" and option[0] != _pad_up_pose()
+ 		var label: String = option[2]
+-		if option[0] == Actor.Posture.SUPINE and Actor.Body.K9.active(player.body):
++		if option[0] == Actor.Posture.SUPINE and player.k9_active():
+ 			label = "趴下" if _toggle_down() else "爬行"
+ 		buttons[option[0]].tooltip_text = label
+ 		buttons[option[0]].accessibility_name = label
+@@ -116,19 +116,19 @@ func _lie_down() -> void:
+ 
+ # Keep the original two rows. With free feet the crawl button doubles as prone.
+ func _toggle_down() -> bool:
+-	return (Actor.Body.K9.active(player.body) and not Actor.Body.K9.no_feet(player.body)
++	return (player.k9_active() and not player.k9_no_feet()
+ 		and player.posture == Actor.Posture.SUPINE and not player.k9_prone)
+ 
+ func _refresh_actions() -> void:
+-	var hind := Actor.Body.K9.no_feet(player.body)
+-	var crawling := Actor.Body.K9.active(player.body)
++	var hind := player.k9_no_feet()
++	var crawling := player.k9_active()
+ 	if k9_down.visible != hind or crawling != _k9_active:
+ 		_k9_active = crawling
+ 		k9_down.visible = hind
+ 		buttons[Actor.Posture.STANDING].visible = not hind
+ 		_labels()
+ 		_show_posture(player.posture)
+-	k9_down.disabled = not Actor.Body.K9.can_lie_down(player)
++	k9_down.disabled = not player.k9_can_lie_down()
+ 	if _movement_locked != player.movement_locked:
+ 		_movement_locked = player.movement_locked
+ 		_show_mode()
+@@ -170,7 +170,7 @@ func _input(event: InputEvent) -> void:
+ 			var pose: Actor.Posture = option[0]
+ 			if event is InputEventJoypadButton and pose == Actor.Posture.STANDING:
+ 				pose = player.posture if player.posture_target >= 0 else _pad_up_pose()
+-			if pose == Actor.Posture.SUPINE and player.posture == pose and not player.k9_prone and Actor.Body.K9.active(player.body):
++			if pose == Actor.Posture.SUPINE and player.posture == pose and not player.k9_prone and player.k9_active():
+ 				player.k9_lie_down()
+ 			else:
+ 				player.set_posture(pose)
+@@ -189,10 +189,9 @@ func _choose_posture(value: Actor.Posture) -> void:
+ 	_show_posture(player.posture)
+ 
+ func _show_posture(value: Actor.Posture) -> void:
+-	if device.using_gamepad or Actor.Body.K9.active(player.body): _labels()
++	if device.using_gamepad or player.k9_active(): _labels()
+ 	var down := k9_down.visible and player.k9_prone
+ 	k9_down.set_pressed_no_signal(down)
+ 	for pose in buttons:
+ 		buttons[pose].set_pressed_no_signal(pose == value and not down)
+ 	active_line.follow(k9_down if down else buttons[value])
+-
 diff --git a/factory/run_state.gd b/factory/run_state.gd
-index 84bc3d0..0fa8259 100644
+index 84bc3d0..61bde18 100644
 --- a/factory/run_state.gd
 +++ b/factory/run_state.gd
 @@ -74,7 +74,9 @@ static func capture(stage) -> Dictionary:
@@ -2555,6 +2640,15 @@ index 84bc3d0..0fa8259 100644
  	stage.resume_data = data
  	Terms.install(data.get("terms",{}),data.get("term_progress",{}))
  	stage.run_seconds = data.get("run_seconds", 0.0)
+@@ -307,7 +310,7 @@ static func restore(stage) -> void:
+ 	_restore_actor(stage.player,data.actor)
+ 	if data.has("k9"):
+ 		stage.player.set_meta(&"k9_ack", data.k9.ack)
+-		if data.k9.prone and stage.player.body.K9.active(stage.player.body):
++		if data.k9.prone and stage.player.k9_active():
+ 			stage.player.k9_prone = true
+ 			stage.player.apply_fitted_posture(stage.player.Posture.SUPINE, stage.player.global_position)
+ 	if stage.layout_revision < 4:
 diff --git a/factory/save_menu.gd b/factory/save_menu.gd
 index 54f4fac..8f3ff56 100644
 --- a/factory/save_menu.gd
@@ -4097,11 +4191,26 @@ index 0fafdad..1cdf8ce 100644
  	var slots: Array = rules.uniform_slots(body,rng,true)
  	if A.present(body):
  		slots = slots.filter(func(point): return not A.blocks(body,point))
+diff --git a/mods/k9/portrait_rules.gd b/mods/k9/portrait_rules.gd
+index a006fd8..6aef863 100644
+--- a/mods/k9/portrait_rules.gd
++++ b/mods/k9/portrait_rules.gd
+@@ -11,7 +11,9 @@ static func paw(item) -> String:
+ 	return Specs.get(item.k9_spec, "—") + (" · 锁" if item.has_lock else "")
+ 
+ static func resolve(actor, rear: bool, ending: bool) -> Dictionary:
+-	var b = actor.body
++	# Moonlight mod: appearance-layer K9 drives the portrait too (the pure twin's
++	# K9 set), while real-layer K9 keeps resolving against the real body.
++	var b = actor.k9_portrait_body() if actor.has_method("k9_portrait_body") else actor.body
+ 	if not A.active(b): return {}
+ 	var f = b.binding_at(&"armbinder") if A.front(b) else null
+ 	var h = b.binding_at(&"thigh_root") if A.hind(b) else null
 diff --git a/player/body_parts.gd b/player/body_parts.gd
-index dae878a..afda4d4 100644
+index dae878a..f9396a7 100644
 --- a/player/body_parts.gd
 +++ b/player/body_parts.gd
-@@ -6,6 +6,19 @@ const Terms := preload("res://factory/terms.gd")
+@@ -6,6 +6,27 @@ const Terms := preload("res://factory/terms.gd")
  
  const BuildMode := preload("res://factory/build_mode.gd")
  
@@ -4117,11 +4226,19 @@ index dae878a..afda4d4 100644
 +# part of the same fitting); if any of those slots is occupied in the twin, the
 +# whole application is refused. Slots the twin does not occupy pass through.
 +var cosmetic_block_source = null
++# Moonlight mod: while pure-appearance K9 is worn on the twin, the real body also
++# follows K9's "no full-body suit while K9 is present" rule. Only the suit and
++# iron-suit checks consult this; item contact and hand capacity do not.
++var k9_block_source = null
++
++func _k9_present() -> bool:
++	if K9.present(self): return true
++	return k9_block_source != null and is_instance_valid(k9_block_source) and K9.present(k9_block_source)
 +
  const Contact := preload("res://player/body_contact.gd")
  const Binding := preload("res://player/restraint.gd")
  const Upper := Binding.Upper
-@@ -124,6 +137,14 @@ func egg_slots(site := &"") -> Array[StringName]:
+@@ -124,6 +145,14 @@ func egg_slots(site := &"") -> Array[StringName]:
  
  # Slot identity stays fixed when another unit is removed. The belt owns the outer sites.
  func equip_egg(site: StringName, alert_tier := -1, controlled := false) -> StringName:
@@ -4136,7 +4253,7 @@ index dae878a..afda4d4 100644
  	if not controlled and blocked_by_chastity(site): return &""
  	if covered_by_suit(site) or not Binding.EGG_SITES.has(site): return &""
  	for point: StringName in Binding.EGG_SLOTS:
-@@ -151,6 +172,7 @@ func _anchor_damage(slot: StringName, item: Binding, loss: float) -> void:
+@@ -151,6 +180,7 @@ func _anchor_damage(slot: StringName, item: Binding, loss: float) -> void:
  		bead_pulses.emit(0, _pulse_damage(hook))
  
  func equip_beads(level := 3, controlled := false, kind := Binding.Kind.BEADS) -> bool:
@@ -4144,7 +4261,7 @@ index dae878a..afda4d4 100644
  	if kind not in Binding.PULL_KINDS or (kind == Binding.Kind.ANAL_HOOK and not has_hook_anchor()): return false
  	if not controlled and blocked_by_chastity(Binding.BEADS): return false
  	if level not in Binding.BEAD_SIZES: return false
-@@ -193,6 +215,7 @@ func pull_beads(damage: float, manual := false) -> bool:
+@@ -193,6 +223,7 @@ func pull_beads(damage: float, manual := false) -> bool:
  	return true
  
  func equip_insert(alert_tier := -1, controlled := false) -> bool:
@@ -4152,7 +4269,7 @@ index dae878a..afda4d4 100644
  	if not controlled and blocked_by_chastity(Binding.INSERT): return false
  	if is_worn(Binding.INSERT) or covered_by_suit(Binding.INSERT): return false
  	var device := Binding.new(Binding.Kind.INSERT_WAND)
-@@ -200,6 +223,9 @@ func equip_insert(alert_tier := -1, controlled := false) -> bool:
+@@ -200,6 +231,9 @@ func equip_insert(alert_tier := -1, controlled := false) -> bool:
  	return _commit_binding(Binding.INSERT,device)
  
  func equip_wand(alert_tier := -1, level := 0, controlled := false) -> bool:
@@ -4162,7 +4279,7 @@ index dae878a..afda4d4 100644
  	if not controlled and blocked_by_chastity(Binding.WAND): return false
  	if is_worn(Binding.WAND) or covered_for_tools(&"thigh_root"): return false
  	var tier := _motor_tier(alert_tier)
-@@ -245,6 +271,7 @@ func thigh_storage_site() -> StringName:
+@@ -245,6 +279,7 @@ func thigh_storage_site() -> StringName:
  	return &""
  
  func wear_garter(alert_tier := -1) -> bool:
@@ -4170,7 +4287,7 @@ index dae878a..afda4d4 100644
  	if is_worn(&"thigh_root") or covered_for_tools(&"thigh_root"): return false
  	return _commit_binding(&"thigh_root", Binding.new(Binding.Kind.GARTER,clampi(_motor_tier(alert_tier)+1,2,4)))
  
-@@ -503,6 +530,47 @@ func _init() -> void:
+@@ -503,6 +538,47 @@ func _init() -> void:
  	slot_names[&"armbinder"] = "双臂"
  	slot_names[Binding.SUIT_BACK] = "背部"
  
@@ -4218,7 +4335,21 @@ index dae878a..afda4d4 100644
  func has_bindings() -> bool:
  	return not _worn.is_empty()
  
-@@ -784,6 +852,7 @@ func default_kind(slot: StringName) -> Binding.Kind:
+@@ -546,11 +622,11 @@ var wearing_stocks: bool:
+ 		return ankle != null and ankle.kind == Binding.Kind.ANKLE_STOCKS
+ 
+ func can_wear_suit() -> bool:
+-	if K9.present(self): return false
++	if _k9_present(): return false
+ 	return not wearing_stocks and (not upper_rope or upper_back_method in [-1, Upper.Back.STRAIGHT] or wearing_prayer_bag())
+ 
+ func fit_iron_suit() -> void:
+-	if K9.present(self): return
++	if _k9_present(): return
+ 	if sealed_suit: return
+ 	if is_worn(Binding.SUIT_FRONT): _remove_binding(Binding.SUIT_FRONT)
+ 	if wearing_stocks: _remove_binding(&"ankle")
+@@ -784,6 +860,7 @@ func default_kind(slot: StringName) -> Binding.Kind:
  	return Binding.kind_for(slot, primary_family)
  
  func allows_kind(kind: Binding.Kind) -> bool:
@@ -4226,7 +4357,7 @@ index dae878a..afda4d4 100644
  	if Binding.K9_IDS.has(kind): return Terms.rank("k9_mode") > 0
  	if kind == Binding.Kind.PRAYER_BAG: return primary_family == Binding.Family.ROPE
  	# Both uniforms share the eye mask and standard sleeve assembly.
-@@ -1096,6 +1165,7 @@ func set_sample_fit(slot: StringName, percent: int) -> void:
+@@ -1096,6 +1173,7 @@ func set_sample_fit(slot: StringName, percent: int) -> void:
  	_finish_durability_change()
  
  func set_sample_worn(slot: StringName, worn: bool, kind := -1, dildo_gag := false, advanced := belt_preset.black) -> void:
@@ -4234,7 +4365,7 @@ index dae878a..afda4d4 100644
  	if not BuildMode.allows_tools(): return
  	if not worn and kind == Binding.Kind.JACKET and wearing_jacket() and not covered_by_suit(slot):
  		_erase_equipment(Binding.JACKET_UPPER)
-@@ -1145,6 +1215,7 @@ func can_refit_upper_rope(wrist_will_be_cuffed := false, sample := false) -> boo
+@@ -1145,6 +1223,7 @@ func can_refit_upper_rope(wrist_will_be_cuffed := false, sample := false) -> boo
  	return false
  
  func refit_upper_rope(fit: float, sample := false, wrist_fit := 0.0) -> bool:
@@ -4242,7 +4373,7 @@ index dae878a..afda4d4 100644
  	if not can_refit_upper_rope(false, sample) or not is_finite(fit) or fit <= 0.0 or fit > Binding.MAX_TIGHTEN_RATIO:
  		return false
  	_fit_upper_rope(upper_rope, fit, false, wrist_fit)
-@@ -1156,6 +1227,10 @@ func equip_upper_rope(front: int, back: int, grade := 2, fit := 1.0, sample := f
+@@ -1156,6 +1235,10 @@ func equip_upper_rope(front: int, back: int, grade := 2, fit := 1.0, sample := f
  		return false
  	if not can_equip_upper_rope(back, sample, replace_wrist):
  		return false
@@ -4253,7 +4384,7 @@ index dae878a..afda4d4 100644
  	# Replace the whole set before refreshing held items and emitting notices.
  	_erase_upper_rope()
  	_fit_upper_rope(Upper.new(front, back, grade), fit, true, wrist_fit)
-@@ -1170,7 +1245,9 @@ func can_set_sample_upper_piece(slot: StringName, worn: bool) -> bool:
+@@ -1170,7 +1253,9 @@ func can_set_sample_upper_piece(slot: StringName, worn: bool) -> bool:
  	return slot != Upper.WRIST_SLOT or _wrist_accepts_rope()
  
  func set_sample_upper_piece(slot: StringName, worn: bool) -> bool:
@@ -4263,7 +4394,7 @@ index dae878a..afda4d4 100644
  	if not worn: return _remove_binding(slot)
  	return _commit_binding(slot, _upper_piece(upper_rope, 1.0))
  
-@@ -1209,7 +1286,7 @@ func _erase_upper_rope(announce := false) -> void:
+@@ -1209,7 +1294,7 @@ func _erase_upper_rope(announce := false) -> void:
  				announce = false
  
  func remove_upper_rope() -> bool:
@@ -4272,7 +4403,7 @@ index dae878a..afda4d4 100644
  	_erase_upper_rope(true)
  	_refresh_equipment()
  	return true
-@@ -1221,6 +1298,9 @@ func equip_binding(slot: StringName, kind := -1, dildo_gag := false, locked := f
+@@ -1221,6 +1306,9 @@ func equip_binding(slot: StringName, kind := -1, dildo_gag := false, locked := f
  	if slot in Binding.TAPE_SLOTS:
  		var tape_kind := default_kind(slot)
  		if kind not in [-1, tape_kind] or dildo_gag or not can_equip_tape(tape_kind): return
@@ -4282,7 +4413,7 @@ index dae878a..afda4d4 100644
  		# Publish one equipment change after both hands have been wrapped.
  		var first := Binding.TAPE_HANDS[0] if tape_kind == Binding.Kind.TAPE_SEPARATE else Binding.TAPE_OUTER
  		var tape := Binding.new(tape_kind)
-@@ -1253,11 +1333,15 @@ func equip_binding(slot: StringName, kind := -1, dildo_gag := false, locked := f
+@@ -1253,11 +1341,15 @@ func equip_binding(slot: StringName, kind := -1, dildo_gag := false, locked := f
  	if current and current.kind != Binding.Kind.GARTER and kind == -1 and fit <= 0.0:
  		return
  	var desired := default_kind(slot) if kind == -1 else kind as Binding.Kind
@@ -4299,7 +4430,7 @@ index dae878a..afda4d4 100644
  	if desired == Binding.Kind.JACKET and upper_rope: return
  	if slot == Binding.JACKET_WRIST and wearing_jacket() and desired != Binding.Kind.JACKET:
  		if fit <= 0.0 and not sample: return
-@@ -1338,6 +1422,11 @@ func _wear_new(slot: StringName, item: Binding) -> bool:
+@@ -1338,6 +1430,11 @@ func _wear_new(slot: StringName, item: Binding) -> bool:
  	return true
  
  func _commit_binding(slot: StringName, item: Binding) -> bool:
@@ -4590,7 +4721,7 @@ index 4e7ddb0..353b7f7 100644
  	return slot == THIGH_START or slot == THIGH_START + 1
  
 diff --git a/player/player.gd b/player/player.gd
-index f652f92..57ff73c 100644
+index f652f92..2b799ce 100644
 --- a/player/player.gd
 +++ b/player/player.gd
 @@ -346,7 +346,7 @@ const SPRINT_EXTRA_DRAIN := 8.0
@@ -4611,6 +4742,15 @@ index f652f92..57ff73c 100644
  @onready var escape := EscapeActions.new(self, body)
  const Techniques := preload("res://player/techniques.gd")
  @onready var techniques := Techniques.new(self)
+@@ -427,7 +429,7 @@ var k9_prone: bool:
+ 	set(value): set_meta(&"k9_prone", value)
+ 
+ func k9_lie_down() -> void:
+-	if not Body.K9.can_lie_down(self): return
++	if not k9_can_lie_down(): return
+ 	var at := _posture_center(Posture.SUPINE, marker.global_rotation)
+ 	if at == Vector2.INF:
+ 		action_reported.emit("空间不足，无法趴下", &"blocked")
 @@ -481,7 +483,7 @@ var pointer_steering := false
  var posture_just_changed := false
  
@@ -4620,7 +4760,7 @@ index f652f92..57ff73c 100644
  	if build.skills.has(&"firearms"):
  		debug_all_spells = false
  		build.trim_spells()
-@@ -536,6 +538,25 @@ func _ready() -> void:
+@@ -536,6 +538,76 @@ func _ready() -> void:
  	if Terms.rank("k9_mode"): add_child(preload("res://mods/k9/ending.gd").new())
  	body.binding_notice.connect(_collar_notice)
  	_equipment_changed()
@@ -4632,6 +4772,8 @@ index f652f92..57ff73c 100644
 +	cosmetic_ui = preload("res://factory/cosmetic_restraints.gd").new()
 +	cosmetic_ui.name = "CosmeticRestraints"
 +	add_child(cosmetic_ui)
++	cosmetic_body.equipment_changed.connect(_sync_k9_posture)
++	_sync_k9_posture.call_deferred()
 +
 +# The standing portrait renders this twin while any display-only restraint is shown.
 +# Gameplay code keeps reading the real body, so these never reach a rule or a save.
@@ -4643,10 +4785,68 @@ index f652f92..57ff73c 100644
 +	if cosmetic_body and not cosmetic_body._worn.is_empty():
 +		return cosmetic_body
 +	return body
++
++# K9 worn on the pure-appearance twin makes the character really crawl: posture,
++# prone, falling and the K9 portrait follow the twin's K9 set just like a real
++# one. Only the posture-side rules are shared. The real body keeps its hand/foot
++# contact and hand capacity (hands and feet may still use items), and
++# movement_speed keeps reading the real body, so the K9 crawl divisor never
++# applies to appearance K9 (不减速).
++func appearance_k9_active() -> bool:
++	return (cosmetic_ui != null and cosmetic_body != null
++		and not cosmetic_ui.uses_real_body()
++		and bool(preload("res://factory/display_options.gd").k9_enabled)
++		and Body.K9.present(cosmetic_body))
++
++func k9_active() -> bool:
++	return Body.K9.active(body) or appearance_k9_active()
++
++func k9_no_feet() -> bool:
++	return Body.K9.no_feet(body) or (appearance_k9_active() and Body.K9.no_feet(cosmetic_body))
++
++# Used by the FREE_HANDS gate: K9 rules still count the front paw as bound even
++# though item use stays available on the real body.
++func k9_appearance_front() -> bool:
++	return appearance_k9_active() and Body.K9.front(cosmetic_body)
++
++func k9_can_lie_down() -> bool:
++	return (k9_active() and not k9_prone and not locked and not capture_arm
++		and posture_target < 0 and not step.active and not escape.target
++		and not (bed and bed.transferring))
++
++# The K9 portrait resolves against this body: the twin while appearance K9 is
++# shown, otherwise the real body (which may also carry real K9).
++func k9_portrait_body() -> Body:
++	if appearance_k9_active():
++		return cosmetic_body
++	return body
++
++# Body.K9.sync_posture, but posture flags also see appearance K9.
++func _sync_k9_posture() -> void:
++	if k9_prone and not k9_active():
++		k9_prone = false
++		posture_changed.emit(posture)
++	if not k9_no_feet():
++		return
++	if _pending_posture == Posture.STANDING:
++		_pending_posture = -1
++	if posture == Posture.STANDING or posture_target == Posture.STANDING:
++		_interrupt_movement()
++		if posture == Posture.STANDING:
++			apply_fitted_posture(Posture.SITTING, global_position)
  
  func _has_restraint_expression() -> bool:
  	return body.restraint_count > 0 or not body.active_gear.is_empty() or body.wearing_heels
-@@ -1120,7 +1141,7 @@ func take_from_thigh(slot: int) -> bool:
+@@ -621,7 +693,7 @@ func _initial_slip() -> float:
+ 	return current_dexterity * Talents.Skills.SLIP_PER_DEX[build.skill(&"contortion")]
+ 
+ func _equipment_changed() -> void:
+-	Body.K9.sync_posture(self)
++	_sync_k9_posture()
+ 	# Equipment changes are announced after replacement, so a displaced garter
+ 	# can release its contents even if the new binding provides the same slots.
+ 	if body.wears_garter():
+@@ -1120,7 +1192,7 @@ func take_from_thigh(slot: int) -> bool:
  	return move_thigh(slot,Inventory.Slot.LEFT_HAND) or move_thigh(slot,Inventory.Slot.RIGHT_HAND)
  
  func can_access_pocket(reserved_mana := 0) -> bool:
@@ -4655,6 +4855,53 @@ index f652f92..57ff73c 100644
  
  func can_move_pocket(source: int, destination: int) -> bool:
  	var count := Inventory.Slot.size()
+@@ -1319,8 +1391,8 @@ func _heels_block_rising(target: Posture) -> bool:
+ 
+ func _posture_path(value: Posture) -> bool:
+ 	if k9_prone: return value == Posture.SUPINE
+-	if value == Posture.STANDING and Body.K9.no_feet(body): return false
+-	if posture == Posture.SITTING and value == Posture.CROUCHING and Body.K9.active(body): return true
++	if value == Posture.STANDING and k9_no_feet(): return false
++	if posture == Posture.SITTING and value == Posture.CROUCHING and k9_active(): return true
+ 	match posture:
+ 		Posture.STANDING: return value in [Posture.CROUCHING, Posture.SITTING]
+ 		Posture.CROUCHING: return value in [Posture.STANDING, Posture.SITTING]
+@@ -1386,7 +1458,7 @@ func set_posture(value: Posture, automatic := false) -> void:
+ 			k9_prone = false
+ 			posture_changed.emit(posture)
+ 		return
+-	if value == Posture.STANDING and Body.K9.no_feet(body):
++	if value == Posture.STANDING and k9_no_feet():
+ 		action_reported.emit("后爪套限制站立", &"blocked")
+ 		return
+ 	if not automatic and value == posture:
+@@ -1518,7 +1590,7 @@ func _fit_landing(pose: Posture) -> void:
+ 		apply_fitted_posture(pose, landing.origin)
+ 
+ func apply_fitted_posture(value: Posture, at: Vector2) -> void:
+-	if value == Posture.STANDING and Body.K9.no_feet(body): value = Posture.SITTING
++	if value == Posture.STANDING and k9_no_feet(): value = Posture.SITTING
+ 	if value != Posture.SUPINE and k9_prone: k9_prone = false
+ 	_travel_reported = false
+ 	if value != posture:
+@@ -1729,7 +1801,7 @@ func part_heights(part: StringName) -> int:
+ 
+ func _contact_heights(profile: StringName, pose: Posture = posture) -> int:
+ 	if Body.K9.contact_blocked(body, profile): return 0
+-	if pose == Posture.SUPINE and profile == &"mouth" and Body.K9.active(body): return supported_heights(Item.Height.LOW)
++	if pose == Posture.SUPINE and profile == &"mouth" and k9_active(): return supported_heights(Item.Height.LOW)
+ 	if on_stool and pose == Posture.SITTING:
+ 		var standing := Contact.heights(profile, Posture.STANDING, body.arm_grade, body.upper_back_method)
+ 		return Contact.MID if standing == Contact.HIGH else standing & ~Contact.HIGH
+@@ -2605,7 +2677,7 @@ func _land_fall(landing: Posture, trigger_equipment: bool, hook_broke := false)
+ 		var dropped := inventory.remove_at(slot)
+ 		if dropped:
+ 			fall_item_dropped.emit(dropped)
+-	var prone := Body.K9.active(body)
++	var prone := k9_active()
+ 	if prone: landing = Posture.SUPINE
+ 	if posture != landing:
+ 		_fit_landing(landing)
 diff --git a/player/talent_build.gd b/player/talent_build.gd
 index 80a5ad3..90f8099 100644
 --- a/player/talent_build.gd
@@ -4720,3 +4967,16 @@ index 80a5ad3..90f8099 100644
  		push_warning("Could not save talent settings.")
  		return false
  	return true
+diff --git a/player/techniques.gd b/player/techniques.gd
+index 81ad29e..104c868 100644
+--- a/player/techniques.gd
++++ b/player/techniques.gd
+@@ -80,7 +80,7 @@ func _init(player: CharacterBody2D) -> void:
+ 	rounds = actor.build.magazine_capacity()
+ 
+ func allowed(move: Move) -> bool:
+-	if move == Move.KICK and actor.body.K9.no_feet(actor.body): return false
++	if move == Move.KICK and actor.k9_no_feet(): return false
+ 	if actor.posture == actor.Posture.SUPINE:
+ 		return false
+ 	if move == Move.PUNCH:
