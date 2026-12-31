@@ -1,5 +1,7 @@
 # 逃出地下工厂_改版_0.04
 
+> **0.05 已发布**：改版已跟进官方 0.05fix（含 0.04 老存档导入、0.05 新拘束具），源码与下载见新仓库 [chsq-OvO/mahou-shoujo-escape-moonlight-mod-0.05](https://github.com/chsq-OvO/mahou-shoujo-escape-moonlight-mod-0.05)。本仓库保留 0.04 版本源码与记录。
+
 《魔法少女又白给了 · 逃出地下工厂》的非官方改版源码。工程以 [Nerou2 的官方 0.04](https://github.com/Nerou2/mahou-shoujo-escape-godot/tree/cf290934b2933574468485ffbbedd488642956ed) 为基线，沿用 0.03-fix4 改版的手机界面和工坊，现已合入存档管理与多槽位。版本仍为 **0.04**。仓库提供源码、自测、构建脚本、补丁和文档，运行时需自备官方底包。
 
 - [存档导入导出与多槽位说明](docs/0.04_存档导入导出与多槽位说明.md) 介绍如何换设备、恢复个人档和安全清理槽位。
