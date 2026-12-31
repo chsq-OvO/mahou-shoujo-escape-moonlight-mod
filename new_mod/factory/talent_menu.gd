@@ -11,6 +11,13 @@ const Sheet := Vector2(1296, 820)
 const Art := preload("res://factory/talent_art.gd")
 const Tones := Art.Tones
 const Rule := Art.Rule
+const ORDER_PATH := "user://spell_bar.cfg"
+const BasePerception := preload("res://player/perception_spell.tres")
+const BaseBolt := preload("res://player/magic_bolt_spell.tres")
+const BaseUnlock := preload("res://player/unlock_spell.tres")
+const SpellSlot := preload("res://factory/spell_slot.gd")
+const Readout := preload("res://factory/spell_readout.gd")
+const Keys := preload("res://factory/key_bindings.gd")
 signal closed
 signal saved
 var launch_after_save := false
@@ -70,6 +77,12 @@ var spell_names: Array[Label] = []
 var base_buttons: Array[Button] = []
 var base_names: Array[Label] = []
 var base_icons: Array[TextureRect] = []
+var order_panel: Panel
+var order_view: Control
+var order_button: Button
+var order_tiles: Array[SpellSlot] = []
+var order_spells: Array = []
+var order_status: Label
 
 func _place(parent: Control, node: Control, rect: Rect2) -> void:
 	parent.add_child(node)
@@ -202,19 +215,21 @@ func _ready() -> void:
 	for i in 3: _make_stat(i)
 	_make_sites()
 	_make_spells()
-	notice = _label(allocation, Rect2(36, 752, 860, 54), "", 18, Style.Gold)
+	notice = _label(allocation, Rect2(36, 752, 660, 54), "", 18, Style.Gold)
+	order_button = _button(allocation, Rect2(704, 750, 206, 58), "技能栏顺序", _open_order)
 	_button(allocation, Rect2(924, 750, 108, 58), "取消", _close)
 	save_button = _button(allocation, Rect2(1046, 750, 218, 58), "下一步" if launch_after_save else "保存天赋", _save, true)
 	hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_place(allocation, hint_panel, Rect2(32, 741, 890, 78))
+	_place(allocation, hint_panel, Rect2(32, 741, 660, 78))
 	hint_icon = _icon(hint_panel, Vector2(0,15), null, 48)
-	hint_title = _label(hint_panel, Rect2(66,5,820,32), "", 19, Style.Gold)
-	hint_text = _label(hint_panel, Rect2(66,37,828,34), "", 18, Style.Print)
+	hint_title = _label(hint_panel, Rect2(66,5,580,32), "", 19, Style.Gold)
+	hint_text = _label(hint_panel, Rect2(66,37,588,34), "", 18, Style.Print)
 	_sync()
 	_open_skills()
 
 func _open_presets() -> void:
 	if preset_panel: return
+	if order_panel: _dismiss_order()
 	from_skills = skill_panel != null
 	if skill_panel: _close_skills()
 	allocation.hide()
@@ -312,6 +327,7 @@ func _dismiss_presets() -> void:
 
 func _open_skills() -> void:
 	if skill_panel: return
+	if order_panel: _dismiss_order()
 	if preset_panel: _dismiss_presets()
 	allocation.hide()
 	allocation_button.set_pressed_no_signal(false)
@@ -324,7 +340,9 @@ func _open_skills() -> void:
 	skill_panel.rows[skill_panel.choice].grab_focus()
 
 func _close_skills() -> void:
-	if preset_panel:
+	if order_panel:
+		_dismiss_order()
+	elif preset_panel:
 		_dismiss_presets()
 	elif skill_panel:
 		last_skill = skill_panel.choice if skill_panel.levels.max() else -1
@@ -445,6 +463,203 @@ func _make_spells() -> void:
 		button.accessibility_name = caption
 		button.pressed.connect(_inspect.bind(button))
 		_watch_hint(button)
+
+func _bar_set() -> Array:
+	var unlock: Resource = Build.REMOTE if Build.REMOTE in build.loadout else BaseUnlock
+	var spells: Array = [BasePerception, BaseBolt, unlock]
+	for spell in build.loadout:
+		if spell != unlock and not spells.has(spell):
+			spells.append(spell)
+	return spells
+
+func _bar_profile() -> String:
+	var ids := PackedStringArray()
+	for spell in _bar_set():
+		ids.append(spell.resource_path.get_file().get_basename())
+	ids.sort()
+	return ",".join(ids)
+
+func _bar_spells_in_order() -> Array:
+	var spells := _bar_set()
+	var by_id := {}
+	var ids := PackedStringArray()
+	for spell in spells:
+		var id: String = spell.resource_path.get_file().get_basename()
+		by_id[id] = spell
+		ids.append(id)
+	ids.sort()
+	var order := PackedStringArray()
+	for spell in spells:
+		order.append(spell.resource_path.get_file().get_basename())
+	var config := ConfigFile.new()
+	if config.load(ORDER_PATH) == OK:
+		var saved: Variant = config.get_value("slots", ",".join(ids), PackedStringArray())
+		if saved is PackedStringArray and saved.size() == ids.size():
+			var sorted: PackedStringArray = saved.duplicate()
+			sorted.sort()
+			if sorted == ids:
+				order = saved
+	var result := []
+	for id in order:
+		result.append(by_id[id])
+	return result
+
+func _save_bar_order(order: PackedStringArray) -> bool:
+	var config := ConfigFile.new()
+	var result := config.load(ORDER_PATH)
+	if result != OK and result != ERR_FILE_NOT_FOUND:
+		return false
+	config.set_value("slots", _bar_profile(), order)
+	return config.save(ORDER_PATH) == OK
+
+# 技能栏顺序页：显示局内右侧技能栏的实物（2 列上限、单数末位跨两格、图标随格子缩放），
+# 直接在这页拖动技能格换位，顺序与局内共用 spell_bar.cfg。
+func _open_order() -> void:
+	if order_panel:
+		return
+	if preset_panel:
+		_dismiss_presets()
+	if skill_panel:
+		_close_skills()
+	allocation.hide()
+	skill_button.set_pressed_no_signal(false)
+	allocation_button.set_pressed_no_signal(true)
+	order_panel = Panel.new()
+	order_panel.theme = Style.make_theme(CommandFace.BodyFont, 19)
+	order_panel.add_theme_stylebox_override("panel", Style.box(Color("#11192e"), Art.Night.Rim, 0, 0, 8))
+	_place(self, order_panel, Rect2(Vector2.ZERO, Sheet))
+	order_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
+	move_child(page_tabs, -1)
+	order_panel.draw.connect(_draw_order_page)
+	page_line.follow(allocation_button, Art.Lilac)
+	_label(order_panel, Rect2(32, 115, 500, 60), "技能栏顺序", 29, Art.Lilac, HORIZONTAL_ALIGNMENT_LEFT, true)
+	_label(order_panel, Rect2(32, 196, 860, 34), "这里显示的就是局内右侧的技能栏。拖动技能格到另一格即可换位，松手后立即保存。", 19, Style.Print)
+	_label(order_panel, Rect2(32, 240, 860, 34), "技能少于 6 个时竖排一列；6 个起改为两列，单数时最后一个技能横跨两格。", 19, Style.Quiet)
+	_label(order_panel, Rect2(32, 284, 860, 34), "顺序按当前这套法术单独保存，局内技能栏直接沿用。", 19, Style.Quiet)
+	_label(order_panel, Rect2(32, 328, 860, 34), "在天赋页增删法术后，这套组合若没排过顺序，会先按默认顺序显示。", 19, Style.Quiet)
+	var frame := Panel.new()
+	var skin := Style.box(Color("#0d1225"), Color.TRANSPARENT, 0, 0, 0)
+	skin.set_border_width_all(0)
+	frame.add_theme_stylebox_override("panel", skin)
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(order_panel, frame, Rect2(948, 128, 280, 539))
+	order_view = Control.new()
+	order_view.mouse_filter = Control.MOUSE_FILTER_PASS
+	_place(frame, order_view, Rect2(4, 4, 272, 535))
+	_label(order_panel, Rect2(948, 674, 280, 28), "局内右侧技能栏（实际大小）", 15, Style.Quiet, HORIZONTAL_ALIGNMENT_CENTER)
+	order_status = _label(order_panel, Rect2(32, 700, 860, 34), "", 18, Style.Gold)
+	_button(order_panel, Rect2(1046, 750, 218, 58), "返回", _return_from_order)
+	_build_order_view()
+
+func _dismiss_order() -> void:
+	if order_panel:
+		order_panel.hide()
+		order_panel.queue_free()
+	order_panel = null
+	order_view = null
+	order_tiles.clear()
+	order_status = null
+
+func _return_from_order() -> void:
+	_dismiss_order()
+	skill_button.set_pressed_no_signal(false)
+	allocation_button.set_pressed_no_signal(true)
+	allocation.show()
+	page_line.follow(allocation_button, Art.Lilac)
+	_sync()
+	save_button.grab_focus()
+
+func _draw_order_page() -> void:
+	Art.header(order_panel, Art.Lilac)
+	Art.frame(order_panel)
+	order_panel.draw_line(Vector2(12, 106), Vector2(1284, 106), Art.Night.Rim)
+	order_panel.draw_line(Vector2(12, 740), Vector2(1284, 740), Art.Night.Rim)
+
+# Builds the in-run right-hand spell bar at its real size (272x535 content)
+# with the same tiles, names, glyph scaling and drag handler (SpellSlot).
+func _build_order_view() -> void:
+	if order_view == null:
+		return
+	for child in order_view.get_children():
+		order_view.remove_child(child)
+		child.queue_free()
+	order_tiles.clear()
+	order_spells = _bar_spells_in_order()
+	var count: int = order_spells.size()
+	var gap := 4.0
+	var columns := 1
+	var rows := count
+	var tile := Vector2.ZERO
+	var span_last := false
+	if count > 5:
+		columns = 2
+		rows = ceili(count * 0.5)
+		span_last = count % 2 == 1
+		tile.x = maxf(50.0, floorf((272.0 - gap) * 0.5))
+		tile.y = maxf(50.0, floorf((535.0 - gap * (rows - 1)) / rows))
+	else:
+		tile.x = 272.0
+		tile.y = minf(176.0, floorf((535.0 - gap * (rows - 1)) / rows))
+	var split := tile.y < CommandFace.CommandHeight
+	var total: float = rows * tile.y + gap * (rows - 1)
+	var y0: float = floorf((535.0 - total) * 0.5)
+	var named: bool = OS.has_feature("mobile")
+	for i in count:
+		var spell: Resource = order_spells[i]
+		var slot := SpellSlot.new()
+		slot.icon = CommandFace.spell_texture(spell)
+		slot.theme_type_variation = &"SpellSlot"
+		CommandFace.skin(slot, 2, 4, Color("#292949"))
+		slot.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		slot.add_theme_color_override("icon_disabled_color", CommandFace.Disabled)
+		slot.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var readout := Readout.new()
+		readout.title.text = spell.resource_name
+		slot.add_child(readout)
+		slot.draw.connect(readout.queue_redraw)
+		slot.swap_requested.connect(_swap_bar)
+		order_view.add_child(slot)
+		var numbered: bool = not named and i < Keys.spell_codes.size()
+		readout.set_input(Keys.key_name(Keys.spell_codes[i]) if numbered else "", named)
+		readout.mana_cost = spell.mana_cost
+		readout._layout()
+		slot.fit_grid_tile(tile, split)
+		slot.tooltip_text = spell.resource_name + "：拖动可与其它技能换位"
+		slot.accessibility_name = "%d. %s" % [i + 1, spell.resource_name]
+		var cell := tile
+		var pos := Vector2.ZERO
+		if columns == 1:
+			pos = Vector2(0.0, y0 + i * (tile.y + gap))
+			cell = Vector2(272.0, tile.y)
+		else:
+			var row := i / columns
+			var column := i % columns
+			if span_last and i == count - 1:
+				pos = Vector2(0.0, y0 + row * (tile.y + gap))
+				cell = Vector2(272.0, tile.y)
+			else:
+				pos = Vector2(column * (tile.x + gap), y0 + row * (tile.y + gap))
+				cell = Vector2(tile.x, tile.y)
+		slot.position = pos
+		slot.size = cell
+		order_tiles.append(slot)
+
+func _swap_bar(source: Button, destination: Button) -> void:
+	var from := order_tiles.find(source)
+	var to := order_tiles.find(destination)
+	if from < 0 or to < 0 or from == to:
+		return
+	var ids := PackedStringArray()
+	for spell in order_spells:
+		ids.append(spell.resource_path.get_file().get_basename())
+	var moved := ids[from]
+	ids[from] = ids[to]
+	ids[to] = moved
+	if not _save_bar_order(ids):
+		if order_status:
+			order_status.text = "无法保存技能顺序"
+		return
+	_build_order_view.call_deferred()
 
 func _target_value(i: int) -> int:
 	for j in Build.Progress.ATTRIBUTE_CAP:
@@ -723,7 +938,9 @@ func _close() -> void:
 func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
-		if preset_panel:
+		if order_panel:
+			_return_from_order()
+		elif preset_panel:
 			if not preset_list.cancel_edit(): _return_from_presets()
 		elif skill_panel and skill_panel.compare.button_pressed:
 			skill_panel.compare.set_pressed_no_signal(false)

@@ -3,7 +3,10 @@ extends Control
 const Keys := preload("res://factory/key_bindings.gd")
 
 const Playfield := preload("res://factory/playfield.gd")
+const DisplayOptions := preload("res://factory/display_options.gd")
 const MaxGearHeight := 262.0
+const SwappedEquipHeight := 196.0
+const SwappedEffectsHeight := 56.0
 const Portrait := preload("res://factory/portrait_panel.gd")
 const Vital := preload("res://factory/vital_meter.gd")
 const Binding := preload("res://player/restraint.gd")
@@ -74,6 +77,7 @@ var fold := Button.new()
 var status_home: Control
 var _shown_dexterity := -1
 var _layout_pending := false
+var _shown_swapped := false
 var room_plate := PanelContainer.new()
 var shift_home := MarginContainer.new()
 var map_header := Control.new()
@@ -203,10 +207,11 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_shown_swapped = DisplayOptions.swapped_ui
 	_surface(dock, Color("#0d1225"))
 	_surface(item_dock, Color("#0d1225"))
-	_surface(spell_dock, Color("#0d1225"))
 	_surface(side, Style.Ocean)
+	_surface(spell_dock, Color("#0d1225"))
 	add_child(portrait)
 	add_child(portrait_flip)
 	add_child(portrait_zoom)
@@ -508,6 +513,7 @@ func _actions_location() -> void:
 		worn_grid.reparent(grid_host,false)
 		if not in_sheet: anatomy_list.move_child(worn_grid,1)
 		worn_grid.set_expanded(in_sheet)
+	worn_grid.set_horizontal(not in_sheet and DisplayOptions.swapped_ui)
 	var host := studio_home if in_sheet else eq_heading
 	if sheet.studio.get_parent() != host:
 		sheet.studio.compact = not in_sheet
@@ -530,6 +536,7 @@ func _actions_location() -> void:
 		sheet.reset_trial()
 		sheet._refresh_selected()
 	_sync_selection()
+	_queue_layout()
 
 func _modal_changed() -> void:
 	if not practice.shade.visible:
@@ -924,9 +931,10 @@ func _layout() -> void:
 	var gear_height := 0.0
 	if has_item:
 		gear_height = minf(actions_top + operations.get_combined_minimum_size().y + 12.0, MaxGearHeight)
-	# Let the effects strip absorb changes in the action count. Shortcuts stay under the pointer.
+	# In the swapped layout the buff strip lives with the bottom equipped block
+	# and keeps a compact height; the original layout lets it absorb the slack.
 	if sheet.effects.get_parent() == anatomy_list:
-		sheet.effects.custom_minimum_size.y = 72.0 + MaxGearHeight - gear_height
+		sheet.effects.custom_minimum_size.y = SwappedEffectsHeight if DisplayOptions.swapped_ui else 72.0 + MaxGearHeight - gear_height
 	var gear_top := side_bottom - gear_height
 	anatomy.visible = not Playfield.folded
 	gear_surface.visible = has_item and not Playfield.folded
@@ -971,15 +979,13 @@ func _layout() -> void:
 	if portrait_view and portrait_view.visible:
 		_layout_portrait_view()
 	portrait.figure.offset_bottom = -12
-	var body_height := gear_top - stats_height
-	_place(anatomy, column_x, stats_height, column_w, body_height)
-	_place(anatomy_list, 10, 10, column_w-20, body_height-20)
 	_place(gear_surface, column_x, gear_top, column_w, gear_height)
 	_place(eq_heading, 10, 5, column_w-20, actions_top-12)
 	if has_item:
 		_place(side_scroll, 10, actions_top, column_w-20, gear_height-actions_top-8.0)
 	gear_surface.queue_redraw()
-	# Keep the inventory usable even when every body slot and all pockets are active.
+	# Bottom band: poses, techniques and the bag stay put. The centre switches
+	# between the spell bar (folded) and the equipped-list block (unfolded).
 	var space := clampf((size.x - 1440.0) / 160.0, 0, 1)
 	var motion_w := maxf(poses.get_combined_minimum_size().x,roundf(lerpf(254,280,space)))
 	var gap := roundf(lerpf(8,14,space))
@@ -990,21 +996,46 @@ func _layout() -> void:
 	var bag_x := size.x - bag_w - 12
 	var tech_x := bag_x - gap - tech_w
 	var available := tech_x - gap - magic_x
-	var magic_size: Vector2 = spells.fit_row(available)
-	magic_x += floorf((available - magic_size.x) * .5)
 	var y := rail_top + 6
 	var pose_h := poses.get_combined_minimum_size().y
 	_place(poses,12,size.y - pose_h - 6,motion_w,pose_h)
 	_place(moves,tech_x,y,tech_w,Playfield.COMMAND_HEIGHT)
-	var magic_y := size.y - magic_size.y - 6
-	_place(spell_dock,magic_x-5,magic_y-6,magic_size.x+10,magic_size.y+12)
-	_place(spells.actions,magic_x,magic_y,magic_size.x,magic_size.y)
+	var tray_base := rail_top + 6.0
+	if Playfield.folded or not DisplayOptions.swapped_ui:
+		# Folding hides the equipped block; the spell bar falls back to the
+		# bottom centre so skills never disappear with the inspector.
+		var magic_size: Vector2 = spells.fit_row(available)
+		magic_x += floorf((available - magic_size.x) * .5)
+		var magic_y := size.y - magic_size.y - 6
+		_place(spell_dock,magic_x-5,magic_y-6,magic_size.x+10,magic_size.y+12)
+		_place(spells.actions,magic_x,magic_y,magic_size.x,magic_size.y)
+		tray_base = magic_y
+		if not Playfield.folded and not DisplayOptions.swapped_ui:
+			# Original layout: equipped list + buff strip in the right column.
+			var body_height := gear_top - stats_height
+			_place(anatomy, column_x, stats_height, column_w, body_height)
+			_place(anatomy_list, 10, 10, column_w-20, body_height-20)
+	else:
+		# The skill bar takes the upper right column; the equipped list and its
+		# buff strip move to the vacated bottom centre block.
+		var spell_x := column_x + 10.0
+		var spell_y := stats_height + 6.0
+		var spell_w := column_w - 20.0
+		var spell_h := maxf(120.0, gear_top - stats_height - 12.0)
+		var grid: Vector2 = spells.fit_grid(Vector2(spell_w, spell_h))
+		_place(spell_dock, spell_x - 4.0, spell_y - 4.0, spell_w + 8.0, spell_h + 4.0)
+		_place(spells.actions, spell_x + floorf((spell_w - grid.x) * .5), spell_y + floorf((spell_h - grid.y) * .5), grid.x, grid.y)
+		var equip_h := minf(SwappedEquipHeight, maxf(150.0, size.y - 6.0 - (stats_height + 120.0)))
+		var equip_top := size.y - 6.0 - equip_h
+		_place(anatomy, magic_x, equip_top, available, equip_h)
+		_place(anatomy_list, 10, 10, available - 20.0, equip_h - 20.0)
+		tray_base = equip_top
 	var bag_top := size.y - 6 - bag_min.y
 	_place(inventory_area,bag_x - 6,bag_top - 6,bag_w + 12,bag_min.y + 12)
 	_place(bag,bag_x,bag_top,bag_w,bag_min.y)
 	# The contextual actions stay over the field, clear of the portrait and gear.
 	var tray_min: Vector2 = bag.item_row.get_combined_minimum_size()
-	var tray_y := magic_y - 18 - tray_min.y if tray_min.y > 0 else magic_y - 6
+	var tray_y := tray_base - 18 - tray_min.y if tray_min.y > 0 else tray_base - 6
 	_place(bag.item_row,width-tray_min.x-10,tray_y,tray_min.x,tray_min.y)
 	var hint_w := 290.0
 	_place(spells.context,width-hint_w-8,tray_y-40,hint_w,32)
@@ -1045,6 +1076,13 @@ func _sync_clock() -> void:
 	run_clock.text = "%02d:%02d:%02d" % [floori(seconds / 3600.0), floori(seconds / 60.0) % 60, seconds % 60]
 
 func _process(_delta: float) -> void:
+	# The layout switch can be changed from the pause-menu settings; apply it
+	# immediately instead of waiting for the next scene.
+	var swapped: bool = DisplayOptions.swapped_ui
+	if swapped != _shown_swapped:
+		_shown_swapped = swapped
+		_actions_location()
+		_layout()
 	_sync_clock()
 	endurance.recovery_lock = actor.stamina_lock_left / actor.HIT_LOCK_SECONDS
 	if actor.escape.bead_steps or bead_view.pulling:
