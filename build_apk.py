@@ -47,6 +47,10 @@ SCRIPTS = {
     "factory/escape_report.gdc": "escape_report.gdc",
     "factory/save_transfer_test.gdc": "save_transfer_test.gdc",
     "factory/archive_menu.gdc": "archive_menu.gdc",
+    "factory/magic_hud.gdc": "magic_hud.gdc",
+    "factory/worn_grid.gdc": "worn_grid.gdc",
+    "factory/display_options.gdc": "display_options.gdc",
+    "factory/audio_menu.gdc": "audio_menu.gdc",
 }
 REMAPS = {
     "factory/cosmetic_restraints.gd.remap": "cosmetic_restraints.gd.remap",
@@ -139,7 +143,7 @@ def main():
     print("official sparse index checked:", len(base_entries), "entries; all sizes/md5 match")
 
     existing_targets = [rel for rel in SCRIPTS if rel in by_official]
-    assert len(SCRIPTS) == 25 and len(existing_targets) == 21
+assert len(SCRIPTS) == 29 and len(existing_targets) == 25
     assert len(NEW_GDC) == len(REMAPS) == 4 and len(NEW_FILES) == 8
     assert set(existing_targets) == set(SCRIPTS) - NEW_GDC
     assert not (NEW_FILES & set(by_official)) and not (set(REMAPS) & set(by_official))

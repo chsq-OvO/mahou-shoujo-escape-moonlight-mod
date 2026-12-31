@@ -42,6 +42,17 @@ const LOCKER_INFO: = ["储物柜", "左上把手", Detail.LOCKER, "转门"]
 const OPEN_LOCKER_INFO: = ["储物柜", "已打开 · 空", Detail.OPEN_LOCKER, "转门"]
 const Actor: = preload("res://player/player.gd")
 
+class AimTarget:
+	# A locked target is the world point the body turns to face. `unit` keeps a
+	# patrol re-validated; `line` keeps a tripwire/infrared device re-validated.
+	var point: Vector2
+	var unit
+	var line
+	func _init(at: Vector2, unit_target = null, line_target = null) -> void:
+		point = at
+		unit = unit_target
+		line = line_target
+
 @onready var camera: Camera2D = $Player / Camera
 @onready var player: Actor = $Player
 @onready var spell_fx: = preload("res://factory/spell_fx.gd").new()
@@ -103,8 +114,9 @@ var _tap_screen: = Vector2.ZERO
 var _tap_time: = 0.0
 var _camera_follow_started: = false
 var _shot_kick: Tween
-var _shot_face_target: Patrol
+var _shot_face_target: AimTarget
 const PickTrial = preload("res://factory/lockpick_trial.gd")
+const LINE_AIM_RADIUS: = 4.0
 var door_names: Dictionary
 var cell_bounds: = Rect2(FloorPlan.START_CELL.position * FloorPlan.CELL, FloorPlan.START_CELL.size * FloorPlan.CELL)
 var cell_walls: Array[Rect2] = []
@@ -198,13 +210,13 @@ func _fit_camera() -> void :
 func _launch_bolt(direction: Vector2, subject: Node2D, charge: float, damage: int) -> void :
 	var bolt: = MagicBolt.new()
 	bolt.direction = direction
-	# Auto-aim only turns the character toward the nearest visible enemy; the
+	# Auto-aim only turns the character toward the nearest visible target; the
 	# bolt itself flies straight along the resulting facing (no homing target).
 	var auto_target: = _nearest_aim_target(player.marker.global_position, MagicBolt.MAX_TRAVEL)
-	var auto_aimed: = auto_target != null and not player.marker.global_position.is_equal_approx(auto_target.global_position)
+	var auto_aimed: = auto_target != null and not player.marker.global_position.is_equal_approx(auto_target.point)
 	if auto_aimed:
-		_face_aim_target(auto_target)
-		direction = player.marker.global_position.direction_to(auto_target.global_position)
+		_face_aim_point(auto_target.point)
+		direction = player.marker.global_position.direction_to(auto_target.point)
 		bolt.direction = direction
 		bolt.target = null
 		_shot_face_target = auto_target
@@ -231,10 +243,14 @@ func _patrol_changed(unit: Patrol) -> void :
 	if perception.selected >= 0 and perception.findings[perception.selected].key == unit:
 		perception.survey_changed.emit()
 
-func _nearest_aim_target(origin: Vector2, reach: float) -> Patrol:
+# Auto-aim locks the nearest visible target. Tripwires and infrared beams are
+# Device data, not scene nodes, and a magic bolt only damages them at either
+# endpoint (line_traps.bolt_hit uses a 4 px endpoint radius), so their endpoints
+# join patrols as candidates instead of aiming at the strip body.
+func _nearest_aim_target(origin: Vector2, reach: float) -> AimTarget:
 	if player.body.blindfold_level > 0 or player.capture_arm != null:
 		return null
-	var best: Patrol
+	var best: AimTarget
 	var best_entry: float = reach
 	for node in get_tree().get_nodes_in_group(&"melee_targets"):
 		var unit: = node as Patrol
@@ -246,13 +262,27 @@ func _nearest_aim_target(origin: Vector2, reach: float) -> Patrol:
 			continue
 		if not $Sight.can_see(unit.global_position, false, true):
 			continue
-		best = unit
+		best = AimTarget.new(unit.global_position, unit)
 		best_entry = entry
+	if lines != null:
+		for device in lines.devices:
+			# Spent devices are destroyed for the rest of the run; a tripwire
+			# waiting to re-arm is spent as well and must not attract the lock.
+			if device.spent:
+				continue
+			for at in [device.strip.position, device.strip.end]:
+				var entry: = maxf(0.0, origin.distance_to(at) - LINE_AIM_RADIUS)
+				if entry > best_entry:
+					continue
+				if not $Sight.can_see(at, false, true):
+					continue
+				best = AimTarget.new(at, null, device)
+				best_entry = entry
 	return best
 
-func _face_aim_target(unit: Patrol) -> bool:
+func _face_aim_point(point: Vector2) -> bool:
 	var marker: Actor.Footprint = player.marker
-	var offset: Vector2 = unit.global_position - marker.global_position
+	var offset: Vector2 = point - marker.global_position
 	if offset.length_squared() < 0.0001:
 		return false
 	var heading: float = Vector2.UP.angle_to(offset) - player.global_rotation
@@ -267,25 +297,30 @@ func _face_aim_target(unit: Patrol) -> bool:
 	marker.force_update_transform()
 	return true
 
+func _aim_target_alive(target: AimTarget) -> bool:
+	if target.unit != null:
+		return is_instance_valid(target.unit) and not target.unit.is_queued_for_deletion() and target.unit.health > 0 and target.unit.visible
+	return lines != null and is_instance_valid(target.line) and not target.line.spent and lines.devices.has(target.line)
+
 func _advance_auto_face() -> void:
 	var pending: = _shot_face_target
 	_shot_face_target = null
 	if player.casting == Actor.BOLT and not player.locked and not player.restraint_controls:
 		var target: = _nearest_aim_target(player.marker.global_position, MagicBolt.MAX_TRAVEL)
 		if target != null:
-			_face_aim_target(target)
+			_face_aim_point(target.point)
 			return
 	# Re-apply after the player's own movement turn in the same physics tick so
 	# the gun shot's facing remains visible on the rendered frame.
-	if pending != null and is_instance_valid(pending) and pending.health > 0 and pending.visible:
-		_face_aim_target(pending)
+	if pending != null and _aim_target_alive(pending):
+		_face_aim_point(pending.point)
 
 func firearm_direction(origin: Vector2, facing: Vector2) -> Vector2:
 	var rank: int = player.techniques.gun_rank
 	if rank > 0:
 		var auto_target: = _nearest_aim_target(origin, Actor.Techniques.Firearm.RANGE[rank])
-		if auto_target != null and not origin.is_equal_approx(auto_target.global_position):
-			return origin.direction_to(auto_target.global_position)
+		if auto_target != null and not origin.is_equal_approx(auto_target.point):
+			return origin.direction_to(auto_target.point)
 	var unit = perception.enemy_at(perception.selected)
 	if unit and not player.body.blindfold_level and $Sight.can_see(unit.global_position, false, true) and not origin.is_equal_approx(unit.global_position):
 		return origin.direction_to(unit.global_position)
@@ -298,10 +333,10 @@ func _melee_strike(move: Actor.Techniques.Move, direction: Vector2, reach: float
 		var shot: = MagicBolt.new()
 		shot.gun_rank = moves.gun_rank
 		var auto_target: = _nearest_aim_target(origin, moves.Firearm.RANGE[moves.gun_rank])
-		if auto_target != null and not origin.is_equal_approx(auto_target.global_position):
-			_face_aim_target(auto_target)
+		if auto_target != null and not origin.is_equal_approx(auto_target.point):
+			_face_aim_point(auto_target.point)
 			origin = player.marker.global_position
-			shot.direction = origin.direction_to(auto_target.global_position)
+			shot.direction = origin.direction_to(auto_target.point)
 			_shot_face_target = auto_target
 		else:
 			shot.direction = firearm_direction(origin, direction)

@@ -24,14 +24,15 @@ patch_one() {
 }
 
 ARGS=(--headless --pck-patch="$OFFICIAL_WIN")
-# 21 official replacements and the new transfer panel. The other three
+# 25 official replacements and the new transfer panel. The other three
 # additions below include the optional selftest override for the workshop.
 for rel in player/body_parts player/player player/inventory player/talent_build \
   factory/command_panel factory/portrait_panel factory/hook_trial factory/struggle_trial \
   factory/foot_placement factory/inventory_bar factory/save_slots factory/pause_menu \
   factory/factory factory/title_screen factory/archive_menu mods/k9/distribution \
   player/escape_progress factory/run_state factory/save_menu factory/talent_menu \
-  factory/escape_report factory/save_transfer_test; do
+  factory/escape_report factory/save_transfer_test \
+  factory/magic_hud factory/worn_grid factory/display_options factory/audio_menu; do
   base=$(basename "$rel")
   patch_one "$BASE_WIN/$COMP/$base.gdc" "$rel.gdc"
 done
