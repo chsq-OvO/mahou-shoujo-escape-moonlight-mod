@@ -285,7 +285,7 @@ index 3c7ddbe..5f1d8e2 100644
  func _draw_lighting(button: Button, level: int) -> void:
  	var tone := Night.Gold if button.button_pressed else Night.Violet
 diff --git a/factory/command_panel.gd b/factory/command_panel.gd
-index 97d01e9..23c6f7d 100644
+index 97d01e9..59941f0 100644
 --- a/factory/command_panel.gd
 +++ b/factory/command_panel.gd
 @@ -3,7 +3,10 @@ extends Control
@@ -680,7 +680,7 @@ index 97d01e9..23c6f7d 100644
  		if opacity_rail.visible:
  			# Keep the touch targets inside the portrait without reducing the figure's height.
  			var length := minf(168.0, frame.y * 0.27)
-@@ -741,46 +969,75 @@ func _layout() -> void:
+@@ -741,46 +969,73 @@ func _layout() -> void:
  			_place(suit_slider.get_parent(),0,frame.y - length - 22,36,length)
  		if portrait_flip.visible:
  			_place(portrait_flip, width, portrait.get_rect().end.y + bar_h, frame.x, flip_h)
@@ -748,9 +748,7 @@ index 97d01e9..23c6f7d 100644
 +		var spell_y := stats_height + 6.0
 +		var spell_w := column_w - 20.0
 +		var spell_h := maxf(120.0, gear_top - stats_height - 12.0)
-+		var spell_count: int = maxi(1, spells.buttons.size())
-+		var spell_columns: int = 3 if spell_count > 6 else mini(2, spell_count)
-+		var grid: Vector2 = spells.fit_grid(Vector2(spell_w, spell_h), spell_columns)
++		var grid: Vector2 = spells.fit_grid(Vector2(spell_w, spell_h))
 +		_place(spell_dock, spell_x - 4.0, spell_y - 4.0, spell_w + 8.0, spell_h + 4.0)
 +		_place(spells.actions, spell_x + floorf((spell_w - grid.x) * .5), spell_y + floorf((spell_h - grid.y) * .5), grid.x, grid.y)
 +		var equip_h := minf(SwappedEquipHeight, maxf(150.0, size.y - 6.0 - (stats_height + 120.0)))
@@ -768,7 +766,7 @@ index 97d01e9..23c6f7d 100644
  	_place(bag.item_row,width-tray_min.x-10,tray_y,tray_min.x,tray_min.y)
  	var hint_w := 290.0
  	_place(spells.context,width-hint_w-8,tray_y-40,hint_w,32)
-@@ -821,6 +1078,13 @@ func _sync_clock() -> void:
+@@ -821,6 +1076,13 @@ func _sync_clock() -> void:
  	run_clock.text = "%02d:%02d:%02d" % [floori(seconds / 3600.0), floori(seconds / 60.0) % 60, seconds % 60]
  
  func _process(_delta: float) -> void:
@@ -782,7 +780,7 @@ index 97d01e9..23c6f7d 100644
  	_sync_clock()
  	endurance.recovery_lock = actor.stamina_lock_left / actor.HIT_LOCK_SECONDS
  	if actor.escape.bead_steps or bead_view.pulling:
-@@ -851,5 +1115,3 @@ func _process(_delta: float) -> void:
+@@ -851,5 +1113,3 @@ func _process(_delta: float) -> void:
  			observed_item = installed
  			last_tool_state = state
  			_refresh_actions()
@@ -2485,43 +2483,152 @@ index 08c90b7..ff52b3d 100644
  		buttons[i].queue_redraw()
  		var summary := item.stack_summary() if item else ""
 diff --git a/factory/magic_hud.gd b/factory/magic_hud.gd
-index 82eb849..44667ca 100644
+index 82eb849..df6abd4 100644
 --- a/factory/magic_hud.gd
 +++ b/factory/magic_hud.gd
-@@ -78,13 +78,32 @@ func fit_row(available: float) -> Vector2:
+@@ -52,39 +52,109 @@ var picture := TextureRect.new()
+ var facility_preview := preload("res://factory/facility_preview.gd").new()
+ var contents_icon := FacilityHUD.content_icon()
+ 
+-var actions := GridContainer.new()
++var actions := Control.new()
+ var context := Label.new()
+ var _pointed: Spell
+ var _shown: Spell
+ var _tile := Vector2.ZERO
++var _columns := 0
++var _rows := 1
++var _span_last := false
++var _h_gap := 4.0
++var _scaled := false
+ const RowHeight := 132.0
+ const DoubleHeight := 176.0
+ const RowGap := 4
+ const SingleWidth := 70.0
+ const SmallWidth := 50.0
++const SingleColumnLimit := 5
++const SingleTileMax := 176.0
+ 
+ func needs_two_rows() -> bool:
+ 	return buttons.size() > 6
+ 
++func _row_gap() -> float:
++	return 2.0 if buttons.size() >= 9 else 4.0
++
+ func minimum_row_width() -> float:
+ 	var columns := ceili(buttons.size() * 0.5)
+-	return maxf(320, columns * SingleWidth + (columns - 1) * actions.get_theme_constant("h_separation"))
++	return maxf(320, columns * SingleWidth + (columns - 1) * _row_gap())
+ 
+-# Keep the buttons in input order. Changing columns preserves drag handles, focus and charges.
++# Keep the buttons in input order. Changing the arrangement preserves drag handles, focus and charges.
+ func fit_row(available: float) -> Vector2:
+-	var gap := actions.get_theme_constant("h_separation")
++	var gap := _row_gap()
+ 	var count := buttons.size()
+ 	var split := needs_two_rows() or available < count * SingleWidth + gap * (count - 1)
  	var columns := ceili(count * 0.5) if split else count
  	var width := clampf(floorf((available - gap * (columns - 1)) / columns), SmallWidth, 184)
  	var tile := Vector2(width, (DoubleHeight - RowGap) * 0.5 if split else RowHeight)
 -	if tile != _tile:
-+	if tile != _tile or actions.columns != columns:
- 		_tile = tile
- 		actions.columns = columns
- 		for spell: Spell in buttons:
- 			buttons[spell].fit_tile(tile, split)
+-		_tile = tile
+-		actions.columns = columns
+-		for spell: Spell in buttons:
+-			buttons[spell].fit_tile(tile, split)
++	_fit_buttons(tile, columns, 2 if split else 1, false, split, gap, false)
  	return Vector2(columns * width + (columns - 1) * gap, DoubleHeight if split else RowHeight)
  
-+# Tall grid used when the spell bar sits in the right-hand column. Every row
-+# takes at most `columns` buttons and the tile shrinks only as far as the
-+# available area requires; the caller centres the returned block.
-+func fit_grid(available: Vector2, columns: int) -> Vector2:
-+	var gap := actions.get_theme_constant("h_separation")
++# Right-hand column: a single vertical column while the loadout is small (the
++# block is centred and may leave room), then at most two columns that fill the
++# area. An odd count lets the last skill span both columns of the bottom row.
++func fit_grid(available: Vector2) -> Vector2:
 +	var count := maxi(1, buttons.size())
-+	columns = clampi(columns, 1, count)
-+	var rows := ceili(float(count) / columns)
-+	var width := floorf((available.x - gap * (columns - 1)) / columns)
-+	var height := clampf(floorf((available.y - RowGap * (rows - 1)) / rows), SmallWidth, RowHeight)
-+	var tile := Vector2(maxf(SmallWidth, width), height)
++	var gap := float(RowGap)
++	var columns := 1
++	var rows := count
++	var tile := Vector2.ZERO
++	var span_last := false
++	if count > SingleColumnLimit:
++		columns = 2
++		rows = ceili(count * 0.5)
++		span_last = count % 2 == 1
++		tile.x = maxf(SmallWidth, floorf((available.x - gap) * 0.5))
++		tile.y = maxf(SmallWidth, floorf((available.y - gap * (rows - 1)) / rows))
++	else:
++		tile.x = available.x
++		tile.y = minf(SingleTileMax, floorf((available.y - gap * (rows - 1)) / rows))
 +	var split := tile.y < CommandFace.CommandHeight
-+	if tile != _tile or actions.columns != columns:
-+		_tile = tile
-+		actions.columns = columns
++	_fit_buttons(tile, columns, rows, span_last, split, gap, true)
++	var width: float = available.x if columns == 1 or span_last else columns * tile.x + (columns - 1) * gap
++	return Vector2(width, rows * tile.y + (rows - 1) * gap)
++
++func _fit_buttons(tile: Vector2, columns: int, rows: int, span_last: bool, split: bool, gap: float, scaled: bool) -> void:
++	var refit := tile != _tile or columns != _columns or rows != _rows or span_last != _span_last or scaled != _scaled
++	_tile = tile
++	_columns = columns
++	_rows = rows
++	_span_last = span_last
++	_h_gap = gap
++	_scaled = scaled
++	if refit:
 +		for spell: Spell in buttons:
-+			buttons[spell].fit_tile(tile, split)
-+	return Vector2(columns * tile.x + (columns - 1) * gap, rows * tile.y + (rows - 1) * RowGap)
++			if scaled:
++				buttons[spell].fit_grid_tile(tile, split)
++			else:
++				buttons[spell].fit_tile(tile, split)
++	_arrange()
++
++# Positions the buttons by their order in the bar (drag swaps keep working).
++# The last skill of an odd two-column block spans the full bottom row.
++func _arrange() -> void:
++	if _tile == Vector2.ZERO or _columns < 1 or _rows < 1:
++		return
++	var children := actions.get_children()
++	var index := 0
++	for row in _rows:
++		var y := row * (_tile.y + RowGap)
++		if _span_last and row == _rows - 1:
++			if index < children.size():
++				var span: Control = children[index]
++				span.position = Vector2(0.0, y)
++				span.size = Vector2(_columns * _tile.x + _h_gap * (_columns - 1), _tile.y)
++				index += 1
++			continue
++		for column in _columns:
++			if index >= children.size():
++				break
++			var cell: Control = children[index]
++			cell.position = Vector2(column * (_tile.x + _h_gap), y)
++			cell.size = _tile
++			index += 1
 +
  func _add_spell(spell: Spell, button: SpellSlot) -> void:
  	actions.add_child(button)
  	button.swap_requested.connect(_swap_slots)
+@@ -115,7 +185,6 @@ func _ready() -> void:
+ 	add_child(cut_anchor)
+ 	add_child(actions)
+ 	context.draw.connect(_draw_context)
+-	actions.add_theme_constant_override("v_separation", RowGap)
+ 	_add_spell(Actor.PERCEPTION, cast)
+ 	_add_spell(Actor.BOLT, bolt)
+ 	_add_spell(actor.unlock_spell(), unlock)
+@@ -132,7 +201,6 @@ func _ready() -> void:
+ 	bolt.charge_aimed.connect(actor.aim_touch_bolt)
+ 	bolt.charge_canceled.connect(actor.cancel_touch_bolt)
+ 	unlock.pressed.connect(_unlock)
+-	actions.add_theme_constant_override("h_separation", 2 if buttons.size() >= 9 else 4)
+ 	survey.factory.spell_aim_changed.connect(func(previous, current):
+ 		if previous:
+ 			buttons[previous].aiming = false
+@@ -241,6 +309,7 @@ func _swap_slots(source: Button, destination: Button) -> void:
+ 	actions.move_child(source, destination.get_index())
+ 	actions.move_child(destination, previous)
+ 	_number_slots()
++	_arrange()
+ 	var order := PackedStringArray()
+ 	order.resize(buttons.size())
+ 	for spell: Spell in buttons:
 diff --git a/factory/pause_menu.gd b/factory/pause_menu.gd
 index 582d6fd..598f779 100644
 --- a/factory/pause_menu.gd
@@ -2933,6 +3040,57 @@ index 45b9c17..84a7777 100644
  		return false
  	for row in items.records:
  		if not row is Array or row.size() < 8: return false
+diff --git a/factory/spell_slot.gd b/factory/spell_slot.gd
+index f07f80d..bfcdbae 100644
+--- a/factory/spell_slot.gd
++++ b/factory/spell_slot.gd
+@@ -38,12 +38,30 @@ func _ready() -> void:
+ 	set_process_unhandled_input(false)
+ 	mouse_exited.connect(_clear_target)
+ 
++# The spell bar keeps the official fixed glyph sizes. The right-hand column
++# fills the available height instead, so its tiles scale the glyph with the tile.
++var _grid_tile := false
++
+ func fit_tile(tile: Vector2, split: bool) -> void:
+-	custom_minimum_size = tile
++	_grid_tile = false
+ 	var edge := (34 if _named else 46) if split else (58 if _named else 72)
+ 	var top := 15 if split and _named else (17 if split else (19 if _named else 26))
+-	var bottom := int(tile.y) - top - edge
+-	add_theme_constant_override("icon_max_width", edge)
++	_apply_tile(tile, top, edge)
++
++func fit_grid_tile(tile: Vector2, split: bool) -> void:
++	_grid_tile = true
++	var edge := tile.y * ((0.36 if _named else 0.44) if split else (0.45 if _named else 0.55))
++	edge = clampf(edge, 22.0, minf(tile.x - 12.0, 110.0))
++	var top := 15 if split and _named else (17 if split else (19 if _named else 26))
++	if not split and _named:
++		top = maxi(top, int((tile.y - 41.0 - edge) * 0.5))
++	_apply_tile(tile, top, edge)
++
++func _apply_tile(tile: Vector2, top: int, edge: float) -> void:
++	custom_minimum_size = tile
++	var glyph := int(round(edge))
++	var bottom := int(tile.y) - top - glyph
++	add_theme_constant_override("icon_max_width", glyph)
+ 	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+ 		var box := get_theme_stylebox(state) as StyleBoxFlat
+ 		box.content_margin_top = top
+@@ -54,7 +72,11 @@ func fit_tile(tile: Vector2, split: bool) -> void:
+ func set_layout(named: bool) -> void:
+ 	if _named == named: return
+ 	_named = named
+-	fit_tile(custom_minimum_size, custom_minimum_size.y < Face.CommandHeight)
++	var split := custom_minimum_size.y < Face.CommandHeight
++	if _grid_tile:
++		fit_grid_tile(custom_minimum_size, split)
++	else:
++		fit_tile(custom_minimum_size, split)
+ 
+ func glyph_center() -> Vector2:
+ 	var skin := get_theme_stylebox("normal")
 diff --git a/factory/struggle_trial.gd b/factory/struggle_trial.gd
 index 9b47034..9e85375 100644
 --- a/factory/struggle_trial.gd
@@ -2952,10 +3110,63 @@ index 9b47034..9e85375 100644
  		board.queue_redraw()
 -
 diff --git a/factory/talent_menu.gd b/factory/talent_menu.gd
-index e0e2794..4a8001a 100644
+index e0e2794..9229e24 100644
 --- a/factory/talent_menu.gd
 +++ b/factory/talent_menu.gd
-@@ -228,7 +228,7 @@ func _open_presets() -> void:
+@@ -11,6 +11,13 @@ const Sheet := Vector2(1296, 820)
+ const Art := preload("res://factory/talent_art.gd")
+ const Tones := Art.Tones
+ const Rule := Art.Rule
++const ORDER_PATH := "user://spell_bar.cfg"
++const BasePerception := preload("res://player/perception_spell.tres")
++const BaseBolt := preload("res://player/magic_bolt_spell.tres")
++const BaseUnlock := preload("res://player/unlock_spell.tres")
++const SpellSlot := preload("res://factory/spell_slot.gd")
++const Readout := preload("res://factory/spell_readout.gd")
++const Keys := preload("res://factory/key_bindings.gd")
+ signal closed
+ signal saved
+ var launch_after_save := false
+@@ -70,6 +77,12 @@ var spell_names: Array[Label] = []
+ var base_buttons: Array[Button] = []
+ var base_names: Array[Label] = []
+ var base_icons: Array[TextureRect] = []
++var order_panel: Panel
++var order_view: Control
++var order_button: Button
++var order_tiles: Array[SpellSlot] = []
++var order_spells: Array = []
++var order_status: Label
+ 
+ func _place(parent: Control, node: Control, rect: Rect2) -> void:
+ 	parent.add_child(node)
+@@ -202,19 +215,21 @@ func _ready() -> void:
+ 	for i in 3: _make_stat(i)
+ 	_make_sites()
+ 	_make_spells()
+-	notice = _label(allocation, Rect2(36, 752, 860, 54), "", 18, Style.Gold)
++	notice = _label(allocation, Rect2(36, 752, 660, 54), "", 18, Style.Gold)
++	order_button = _button(allocation, Rect2(704, 750, 206, 58), "技能栏顺序", _open_order)
+ 	_button(allocation, Rect2(924, 750, 108, 58), "取消", _close)
+ 	save_button = _button(allocation, Rect2(1046, 750, 218, 58), "下一步" if launch_after_save else "保存天赋", _save, true)
+ 	hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	_place(allocation, hint_panel, Rect2(32, 741, 890, 78))
++	_place(allocation, hint_panel, Rect2(32, 741, 660, 78))
+ 	hint_icon = _icon(hint_panel, Vector2(0,15), null, 48)
+-	hint_title = _label(hint_panel, Rect2(66,5,820,32), "", 19, Style.Gold)
+-	hint_text = _label(hint_panel, Rect2(66,37,828,34), "", 18, Style.Print)
++	hint_title = _label(hint_panel, Rect2(66,5,580,32), "", 19, Style.Gold)
++	hint_text = _label(hint_panel, Rect2(66,37,588,34), "", 18, Style.Print)
+ 	_sync()
+ 	_open_skills()
+ 
+ func _open_presets() -> void:
+ 	if preset_panel: return
++	if order_panel: _dismiss_order()
+ 	from_skills = skill_panel != null
+ 	if skill_panel: _close_skills()
+ 	allocation.hide()
+@@ -228,7 +243,7 @@ func _open_presets() -> void:
  	preset_panel.set_anchors_and_offsets_preset(PRESET_CENTER,PRESET_MODE_KEEP_SIZE)
  	move_child(page_tabs,-1)
  	preset_panel.draw.connect(_draw_presets)
@@ -2964,6 +3175,240 @@ index e0e2794..4a8001a 100644
  	_label(preset_panel,Rect2(32,115,400,60),"天赋预设",29,Art.Gold,HORIZONTAL_ALIGNMENT_LEFT,true)
  	_label(preset_panel,Rect2(976,115,280,60),"当前配点",25,Art.Jade)
  	preset_list = PresetList.new()
+@@ -312,6 +327,7 @@ func _dismiss_presets() -> void:
+ 
+ func _open_skills() -> void:
+ 	if skill_panel: return
++	if order_panel: _dismiss_order()
+ 	if preset_panel: _dismiss_presets()
+ 	allocation.hide()
+ 	allocation_button.set_pressed_no_signal(false)
+@@ -324,7 +340,9 @@ func _open_skills() -> void:
+ 	skill_panel.rows[skill_panel.choice].grab_focus()
+ 
+ func _close_skills() -> void:
+-	if preset_panel:
++	if order_panel:
++		_dismiss_order()
++	elif preset_panel:
+ 		_dismiss_presets()
+ 	elif skill_panel:
+ 		last_skill = skill_panel.choice if skill_panel.levels.max() else -1
+@@ -446,6 +464,203 @@ func _make_spells() -> void:
+ 		button.pressed.connect(_inspect.bind(button))
+ 		_watch_hint(button)
+ 
++func _bar_set() -> Array:
++	var unlock: Resource = Build.REMOTE if Build.REMOTE in build.loadout else BaseUnlock
++	var spells: Array = [BasePerception, BaseBolt, unlock]
++	for spell in build.loadout:
++		if spell != unlock and not spells.has(spell):
++			spells.append(spell)
++	return spells
++
++func _bar_profile() -> String:
++	var ids := PackedStringArray()
++	for spell in _bar_set():
++		ids.append(spell.resource_path.get_file().get_basename())
++	ids.sort()
++	return ",".join(ids)
++
++func _bar_spells_in_order() -> Array:
++	var spells := _bar_set()
++	var by_id := {}
++	var ids := PackedStringArray()
++	for spell in spells:
++		var id: String = spell.resource_path.get_file().get_basename()
++		by_id[id] = spell
++		ids.append(id)
++	ids.sort()
++	var order := PackedStringArray()
++	for spell in spells:
++		order.append(spell.resource_path.get_file().get_basename())
++	var config := ConfigFile.new()
++	if config.load(ORDER_PATH) == OK:
++		var saved: Variant = config.get_value("slots", ",".join(ids), PackedStringArray())
++		if saved is PackedStringArray and saved.size() == ids.size():
++			var sorted: PackedStringArray = saved.duplicate()
++			sorted.sort()
++			if sorted == ids:
++				order = saved
++	var result := []
++	for id in order:
++		result.append(by_id[id])
++	return result
++
++func _save_bar_order(order: PackedStringArray) -> bool:
++	var config := ConfigFile.new()
++	var result := config.load(ORDER_PATH)
++	if result != OK and result != ERR_FILE_NOT_FOUND:
++		return false
++	config.set_value("slots", _bar_profile(), order)
++	return config.save(ORDER_PATH) == OK
++
++# 技能栏顺序页：显示局内右侧技能栏的实物（2 列上限、单数末位跨两格、图标随格子缩放），
++# 直接在这页拖动技能格换位，顺序与局内共用 spell_bar.cfg。
++func _open_order() -> void:
++	if order_panel:
++		return
++	if preset_panel:
++		_dismiss_presets()
++	if skill_panel:
++		_close_skills()
++	allocation.hide()
++	skill_button.set_pressed_no_signal(false)
++	allocation_button.set_pressed_no_signal(true)
++	order_panel = Panel.new()
++	order_panel.theme = Style.make_theme(CommandFace.BodyFont, 19)
++	order_panel.add_theme_stylebox_override("panel", Style.box(Color("#11192e"), Art.Night.Rim, 0, 0, 8))
++	_place(self, order_panel, Rect2(Vector2.ZERO, Sheet))
++	order_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
++	move_child(page_tabs, -1)
++	order_panel.draw.connect(_draw_order_page)
++	page_line.follow(allocation_button, Art.Lilac)
++	_label(order_panel, Rect2(32, 115, 500, 60), "技能栏顺序", 29, Art.Lilac, HORIZONTAL_ALIGNMENT_LEFT, true)
++	_label(order_panel, Rect2(32, 196, 860, 34), "这里显示的就是局内右侧的技能栏。拖动技能格到另一格即可换位，松手后立即保存。", 19, Style.Print)
++	_label(order_panel, Rect2(32, 240, 860, 34), "技能少于 6 个时竖排一列；6 个起改为两列，单数时最后一个技能横跨两格。", 19, Style.Quiet)
++	_label(order_panel, Rect2(32, 284, 860, 34), "顺序按当前这套法术单独保存，局内技能栏直接沿用。", 19, Style.Quiet)
++	_label(order_panel, Rect2(32, 328, 860, 34), "在天赋页增删法术后，这套组合若没排过顺序，会先按默认顺序显示。", 19, Style.Quiet)
++	var frame := Panel.new()
++	var skin := Style.box(Color("#0d1225"), Color.TRANSPARENT, 0, 0, 0)
++	skin.set_border_width_all(0)
++	frame.add_theme_stylebox_override("panel", skin)
++	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	_place(order_panel, frame, Rect2(948, 128, 280, 539))
++	order_view = Control.new()
++	order_view.mouse_filter = Control.MOUSE_FILTER_PASS
++	_place(frame, order_view, Rect2(4, 4, 272, 535))
++	_label(order_panel, Rect2(948, 674, 280, 28), "局内右侧技能栏（实际大小）", 15, Style.Quiet, HORIZONTAL_ALIGNMENT_CENTER)
++	order_status = _label(order_panel, Rect2(32, 700, 860, 34), "", 18, Style.Gold)
++	_button(order_panel, Rect2(1046, 750, 218, 58), "返回", _return_from_order)
++	_build_order_view()
++
++func _dismiss_order() -> void:
++	if order_panel:
++		order_panel.hide()
++		order_panel.queue_free()
++	order_panel = null
++	order_view = null
++	order_tiles.clear()
++	order_status = null
++
++func _return_from_order() -> void:
++	_dismiss_order()
++	skill_button.set_pressed_no_signal(false)
++	allocation_button.set_pressed_no_signal(true)
++	allocation.show()
++	page_line.follow(allocation_button, Art.Lilac)
++	_sync()
++	save_button.grab_focus()
++
++func _draw_order_page() -> void:
++	Art.header(order_panel, Art.Lilac)
++	Art.frame(order_panel)
++	order_panel.draw_line(Vector2(12, 106), Vector2(1284, 106), Art.Night.Rim)
++	order_panel.draw_line(Vector2(12, 740), Vector2(1284, 740), Art.Night.Rim)
++
++# Builds the in-run right-hand spell bar at its real size (272x535 content)
++# with the same tiles, names, glyph scaling and drag handler (SpellSlot).
++func _build_order_view() -> void:
++	if order_view == null:
++		return
++	for child in order_view.get_children():
++		order_view.remove_child(child)
++		child.queue_free()
++	order_tiles.clear()
++	order_spells = _bar_spells_in_order()
++	var count: int = order_spells.size()
++	var gap := 4.0
++	var columns := 1
++	var rows := count
++	var tile := Vector2.ZERO
++	var span_last := false
++	if count > 5:
++		columns = 2
++		rows = ceili(count * 0.5)
++		span_last = count % 2 == 1
++		tile.x = maxf(50.0, floorf((272.0 - gap) * 0.5))
++		tile.y = maxf(50.0, floorf((535.0 - gap * (rows - 1)) / rows))
++	else:
++		tile.x = 272.0
++		tile.y = minf(176.0, floorf((535.0 - gap * (rows - 1)) / rows))
++	var split := tile.y < CommandFace.CommandHeight
++	var total: float = rows * tile.y + gap * (rows - 1)
++	var y0: float = floorf((535.0 - total) * 0.5)
++	var named: bool = OS.has_feature("mobile")
++	for i in count:
++		var spell: Resource = order_spells[i]
++		var slot := SpellSlot.new()
++		slot.icon = CommandFace.spell_texture(spell)
++		slot.theme_type_variation = &"SpellSlot"
++		CommandFace.skin(slot, 2, 4, Color("#292949"))
++		slot.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
++		slot.add_theme_color_override("icon_disabled_color", CommandFace.Disabled)
++		slot.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
++		var readout := Readout.new()
++		readout.title.text = spell.resource_name
++		slot.add_child(readout)
++		slot.draw.connect(readout.queue_redraw)
++		slot.swap_requested.connect(_swap_bar)
++		order_view.add_child(slot)
++		var numbered: bool = not named and i < Keys.spell_codes.size()
++		readout.set_input(Keys.key_name(Keys.spell_codes[i]) if numbered else "", named)
++		readout.mana_cost = spell.mana_cost
++		readout._layout()
++		slot.fit_grid_tile(tile, split)
++		slot.tooltip_text = spell.resource_name + "：拖动可与其它技能换位"
++		slot.accessibility_name = "%d. %s" % [i + 1, spell.resource_name]
++		var cell := tile
++		var pos := Vector2.ZERO
++		if columns == 1:
++			pos = Vector2(0.0, y0 + i * (tile.y + gap))
++			cell = Vector2(272.0, tile.y)
++		else:
++			var row := i / columns
++			var column := i % columns
++			if span_last and i == count - 1:
++				pos = Vector2(0.0, y0 + row * (tile.y + gap))
++				cell = Vector2(272.0, tile.y)
++			else:
++				pos = Vector2(column * (tile.x + gap), y0 + row * (tile.y + gap))
++				cell = Vector2(tile.x, tile.y)
++		slot.position = pos
++		slot.size = cell
++		order_tiles.append(slot)
++
++func _swap_bar(source: Button, destination: Button) -> void:
++	var from := order_tiles.find(source)
++	var to := order_tiles.find(destination)
++	if from < 0 or to < 0 or from == to:
++		return
++	var ids := PackedStringArray()
++	for spell in order_spells:
++		ids.append(spell.resource_path.get_file().get_basename())
++	var moved := ids[from]
++	ids[from] = ids[to]
++	ids[to] = moved
++	if not _save_bar_order(ids):
++		if order_status:
++			order_status.text = "无法保存技能顺序"
++		return
++	_build_order_view.call_deferred()
++
+ func _target_value(i: int) -> int:
+ 	for j in Build.Progress.ATTRIBUTE_CAP:
+ 		var mark := steps[i*Build.Progress.ATTRIBUTE_CAP+j]
+@@ -723,7 +938,9 @@ func _close() -> void:
+ func _input(event: InputEvent) -> void:
+ 	if event.is_action_pressed("ui_cancel"):
+ 		get_viewport().set_input_as_handled()
+-		if preset_panel:
++		if order_panel:
++			_return_from_order()
++		elif preset_panel:
+ 			if not preset_list.cancel_edit(): _return_from_presets()
+ 		elif skill_panel and skill_panel.compare.button_pressed:
+ 			skill_panel.compare.set_pressed_no_signal(false)
 diff --git a/factory/title_screen.gd b/factory/title_screen.gd
 index 9a388b3..5b89ff7 100644
 --- a/factory/title_screen.gd

@@ -15,6 +15,7 @@ MOD_GDC = {
     "assets/factory/command_panel.gdc", "assets/factory/portrait_panel.gdc", "assets/factory/hook_trial.gdc",
     "assets/factory/struggle_trial.gdc", "assets/factory/foot_placement.gdc", "assets/factory/inventory_bar.gdc",
     "assets/factory/save_slots.gdc", "assets/factory/pause_menu.gdc", "assets/factory/cosmetic_restraints.gdc",
+    "assets/factory/spell_slot.gdc",
     "assets/factory/moonlight_console/trainer.gdc", "assets/factory/moonlight_console/console_util.gdc",
     "assets/factory/factory.gdc", "assets/factory/title_screen.gdc",
     "assets/mods/k9/distribution.gdc",
@@ -82,7 +83,7 @@ assert len(src_set) == len(src_names) and SIG <= src_set
 expected_names = (src_set - SIG) | NEW
 hdr, idx = parse_dir(zs.read("assets/assets.sparsepck"))
 assert len(idx) == 4519
-assert len(MOD_GDC) == 29 and len(NEW_GDC) == len(REMAPS) == 4
+assert len(MOD_GDC) == 30 and len(NEW_GDC) == len(REMAPS) == 4
 assert len(NEW) == 8 and not NEW.intersection(src_set)
 src_by = {p: (ofs, size, md5, fl) for p, ofs, size, md5, fl in idx}
 print(f"official: {len(src_names)} zip entries, {len(idx)} sparse-index entries")
@@ -114,7 +115,7 @@ for variant in ("coexist",):
         assert set(src_by) <= set(by)
         changed = sorted(p for p, old in src_by.items() if by[p] != old)
         expected_changed = sorted(p[len("assets/"):] for p in MOD_GDC if p not in NEW_GDC)
-assert len(changed) == len(expected_changed) == 25
+assert len(changed) == len(expected_changed) == 26
         assert changed == expected_changed, (changed, expected_changed)
         # gdc bytes / remaps / untouched official entries
         for p in sorted(MOD_GDC):

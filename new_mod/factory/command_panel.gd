@@ -1022,9 +1022,7 @@ func _layout() -> void:
 		var spell_y := stats_height + 6.0
 		var spell_w := column_w - 20.0
 		var spell_h := maxf(120.0, gear_top - stats_height - 12.0)
-		var spell_count: int = maxi(1, spells.buttons.size())
-		var spell_columns: int = 3 if spell_count > 6 else mini(2, spell_count)
-		var grid: Vector2 = spells.fit_grid(Vector2(spell_w, spell_h), spell_columns)
+		var grid: Vector2 = spells.fit_grid(Vector2(spell_w, spell_h))
 		_place(spell_dock, spell_x - 4.0, spell_y - 4.0, spell_w + 8.0, spell_h + 4.0)
 		_place(spells.actions, spell_x + floorf((spell_w - grid.x) * .5), spell_y + floorf((spell_h - grid.y) * .5), grid.x, grid.y)
 		var equip_h := minf(SwappedEquipHeight, maxf(150.0, size.y - 6.0 - (stats_height + 120.0)))

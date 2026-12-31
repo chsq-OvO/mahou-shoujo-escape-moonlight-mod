@@ -52,57 +52,108 @@ var picture := TextureRect.new()
 var facility_preview := preload("res://factory/facility_preview.gd").new()
 var contents_icon := FacilityHUD.content_icon()
 
-var actions := GridContainer.new()
+var actions := Control.new()
 var context := Label.new()
 var _pointed: Spell
 var _shown: Spell
 var _tile := Vector2.ZERO
+var _columns := 0
+var _rows := 1
+var _span_last := false
+var _h_gap := 4.0
+var _scaled := false
 const RowHeight := 132.0
 const DoubleHeight := 176.0
 const RowGap := 4
 const SingleWidth := 70.0
 const SmallWidth := 50.0
+const SingleColumnLimit := 5
+const SingleTileMax := 176.0
 
 func needs_two_rows() -> bool:
 	return buttons.size() > 6
 
+func _row_gap() -> float:
+	return 2.0 if buttons.size() >= 9 else 4.0
+
 func minimum_row_width() -> float:
 	var columns := ceili(buttons.size() * 0.5)
-	return maxf(320, columns * SingleWidth + (columns - 1) * actions.get_theme_constant("h_separation"))
+	return maxf(320, columns * SingleWidth + (columns - 1) * _row_gap())
 
-# Keep the buttons in input order. Changing columns preserves drag handles, focus and charges.
+# Keep the buttons in input order. Changing the arrangement preserves drag handles, focus and charges.
 func fit_row(available: float) -> Vector2:
-	var gap := actions.get_theme_constant("h_separation")
+	var gap := _row_gap()
 	var count := buttons.size()
 	var split := needs_two_rows() or available < count * SingleWidth + gap * (count - 1)
 	var columns := ceili(count * 0.5) if split else count
 	var width := clampf(floorf((available - gap * (columns - 1)) / columns), SmallWidth, 184)
 	var tile := Vector2(width, (DoubleHeight - RowGap) * 0.5 if split else RowHeight)
-	if tile != _tile or actions.columns != columns:
-		_tile = tile
-		actions.columns = columns
-		for spell: Spell in buttons:
-			buttons[spell].fit_tile(tile, split)
+	_fit_buttons(tile, columns, 2 if split else 1, false, split, gap, false)
 	return Vector2(columns * width + (columns - 1) * gap, DoubleHeight if split else RowHeight)
 
-# Tall grid used when the spell bar sits in the right-hand column. Every row
-# takes at most `columns` buttons and the tile shrinks only as far as the
-# available area requires; the caller centres the returned block.
-func fit_grid(available: Vector2, columns: int) -> Vector2:
-	var gap := actions.get_theme_constant("h_separation")
+# Right-hand column: a single vertical column while the loadout is small (the
+# block is centred and may leave room), then at most two columns that fill the
+# area. An odd count lets the last skill span both columns of the bottom row.
+func fit_grid(available: Vector2) -> Vector2:
 	var count := maxi(1, buttons.size())
-	columns = clampi(columns, 1, count)
-	var rows := ceili(float(count) / columns)
-	var width := floorf((available.x - gap * (columns - 1)) / columns)
-	var height := clampf(floorf((available.y - RowGap * (rows - 1)) / rows), SmallWidth, RowHeight)
-	var tile := Vector2(maxf(SmallWidth, width), height)
+	var gap := float(RowGap)
+	var columns := 1
+	var rows := count
+	var tile := Vector2.ZERO
+	var span_last := false
+	if count > SingleColumnLimit:
+		columns = 2
+		rows = ceili(count * 0.5)
+		span_last = count % 2 == 1
+		tile.x = maxf(SmallWidth, floorf((available.x - gap) * 0.5))
+		tile.y = maxf(SmallWidth, floorf((available.y - gap * (rows - 1)) / rows))
+	else:
+		tile.x = available.x
+		tile.y = minf(SingleTileMax, floorf((available.y - gap * (rows - 1)) / rows))
 	var split := tile.y < CommandFace.CommandHeight
-	if tile != _tile or actions.columns != columns:
-		_tile = tile
-		actions.columns = columns
+	_fit_buttons(tile, columns, rows, span_last, split, gap, true)
+	var width: float = available.x if columns == 1 or span_last else columns * tile.x + (columns - 1) * gap
+	return Vector2(width, rows * tile.y + (rows - 1) * gap)
+
+func _fit_buttons(tile: Vector2, columns: int, rows: int, span_last: bool, split: bool, gap: float, scaled: bool) -> void:
+	var refit := tile != _tile or columns != _columns or rows != _rows or span_last != _span_last or scaled != _scaled
+	_tile = tile
+	_columns = columns
+	_rows = rows
+	_span_last = span_last
+	_h_gap = gap
+	_scaled = scaled
+	if refit:
 		for spell: Spell in buttons:
-			buttons[spell].fit_tile(tile, split)
-	return Vector2(columns * tile.x + (columns - 1) * gap, rows * tile.y + (rows - 1) * RowGap)
+			if scaled:
+				buttons[spell].fit_grid_tile(tile, split)
+			else:
+				buttons[spell].fit_tile(tile, split)
+	_arrange()
+
+# Positions the buttons by their order in the bar (drag swaps keep working).
+# The last skill of an odd two-column block spans the full bottom row.
+func _arrange() -> void:
+	if _tile == Vector2.ZERO or _columns < 1 or _rows < 1:
+		return
+	var children := actions.get_children()
+	var index := 0
+	for row in _rows:
+		var y := row * (_tile.y + RowGap)
+		if _span_last and row == _rows - 1:
+			if index < children.size():
+				var span: Control = children[index]
+				span.position = Vector2(0.0, y)
+				span.size = Vector2(_columns * _tile.x + _h_gap * (_columns - 1), _tile.y)
+				index += 1
+			continue
+		for column in _columns:
+			if index >= children.size():
+				break
+			var cell: Control = children[index]
+			cell.position = Vector2(column * (_tile.x + _h_gap), y)
+			cell.size = _tile
+			index += 1
 
 func _add_spell(spell: Spell, button: SpellSlot) -> void:
 	actions.add_child(button)
@@ -134,7 +185,6 @@ func _ready() -> void:
 	add_child(cut_anchor)
 	add_child(actions)
 	context.draw.connect(_draw_context)
-	actions.add_theme_constant_override("v_separation", RowGap)
 	_add_spell(Actor.PERCEPTION, cast)
 	_add_spell(Actor.BOLT, bolt)
 	_add_spell(actor.unlock_spell(), unlock)
@@ -151,7 +201,6 @@ func _ready() -> void:
 	bolt.charge_aimed.connect(actor.aim_touch_bolt)
 	bolt.charge_canceled.connect(actor.cancel_touch_bolt)
 	unlock.pressed.connect(_unlock)
-	actions.add_theme_constant_override("h_separation", 2 if buttons.size() >= 9 else 4)
 	survey.factory.spell_aim_changed.connect(func(previous, current):
 		if previous:
 			buttons[previous].aiming = false
@@ -260,6 +309,7 @@ func _swap_slots(source: Button, destination: Button) -> void:
 	actions.move_child(source, destination.get_index())
 	actions.move_child(destination, previous)
 	_number_slots()
+	_arrange()
 	var order := PackedStringArray()
 	order.resize(buttons.size())
 	for spell: Spell in buttons:

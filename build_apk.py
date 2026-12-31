@@ -33,6 +33,7 @@ SCRIPTS = {
     "factory/foot_placement.gdc": "foot_placement.gdc",
     "factory/inventory_bar.gdc": "inventory_bar.gdc",
     "factory/save_slots.gdc": "save_slots.gdc",
+    "factory/spell_slot.gdc": "spell_slot.gdc",
     "factory/pause_menu.gdc": "pause_menu.gdc",
     "factory/cosmetic_restraints.gdc": "cosmetic_restraints.gdc",
     "factory/moonlight_console/trainer.gdc": "trainer.gdc",
@@ -143,7 +144,7 @@ def main():
     print("official sparse index checked:", len(base_entries), "entries; all sizes/md5 match")
 
     existing_targets = [rel for rel in SCRIPTS if rel in by_official]
-assert len(SCRIPTS) == 29 and len(existing_targets) == 25
+assert len(SCRIPTS) == 30 and len(existing_targets) == 26
     assert len(NEW_GDC) == len(REMAPS) == 4 and len(NEW_FILES) == 8
     assert set(existing_targets) == set(SCRIPTS) - NEW_GDC
     assert not (NEW_FILES & set(by_official)) and not (set(REMAPS) & set(by_official))

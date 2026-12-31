@@ -2,7 +2,7 @@
 
 基线为 Nerou2/mahou-shoujo-escape-godot 的 tag `0.04`，提交 `cf290934b2933574468485ffbbedd488642956ed`。补丁从上游同路径脚本的 LF 副本生成，路径相对于游戏工程根目录。仅包含生产 GDScript，自测入口与构建工具单独维护。
 
-- [changed-official-25.patch](changed-official-25.patch) 修改 25 个已有文件。`factory/factory.gd` 和 `factory/title_screen.gd` 沿用早期 GDRE 反编译稿合并的写法，差异包含格式变化。
+- [changed-official-26.patch](changed-official-26.patch) 修改 26 个已有文件。`factory/factory.gd` 和 `factory/title_screen.gd` 沿用早期 GDRE 反编译稿合并的写法，差异包含格式变化。
 - [new-files-4.patch](new-files-4.patch) 新增 4 个文件。`factory/save_transfer_test.gd` 是存档管理 2.0 面板，保留原资源路径。`factory/cosmetic_restraints.gd` 含月光工坊、修改器、预设与 K9 三行联动。导入、导出自动选择文件框，日志和诊断默认折叠。编号档覆盖会明确提示无备份，可直接确认。
 - [完整改动说明](../docs/0.04_完整改动说明.md) 按功能和脚本列出分工。[存档管理说明](../docs/0.04_存档导入导出与多槽位说明.md) 说明覆盖、恢复和永久删除的边界。
 
@@ -22,13 +22,13 @@ import sys
 root = Path(sys.argv[1])
 paths = [p.relative_to("new_mod") for p in Path("new_mod").rglob("*.gd")]
 existing = [root / p for p in paths if (root / p).is_file()]
-assert len(paths) == 29 and len(existing) == 25
+assert len(paths) == 30 and len(existing) == 26
 for p in existing:
     p.write_bytes(p.read_bytes().replace(b"\r\n", b"\n"))
 PY
 (
   cd "$work"
-  patches=("$mod/patches/changed-official-25.patch" "$mod/patches/new-files-4.patch")
+  patches=("$mod/patches/changed-official-26.patch" "$mod/patches/new-files-4.patch")
   git -c core.autocrlf=false apply --check --whitespace=nowarn "${patches[@]}"
   git -c core.autocrlf=false apply --whitespace=nowarn "${patches[@]}"
 )
@@ -37,8 +37,8 @@ while IFS= read -r -d '' file; do
   cmp "$file" "$work/${file#new_mod/}"
   count=$((count + 1))
 done < <(find new_mod -type f -name '*.gd' -print0)
-test "$count" -eq 29
-printf '逐字节一致 %s/29\n' "$count"
+test "$count" -eq 30
+printf '逐字节一致 %s/30\n' "$count"
 ```
 
 ## 文件清单
@@ -51,21 +51,22 @@ printf '逐字节一致 %s/29\n' "$count"
 |---|---:|---:|---:|---:|
 | `factory/archive_menu.gd` | 923 | 1022 | +104 | −5 |
 | `factory/audio_menu.gd` | 482 | 541 | +59 | −0 |
-| `factory/command_panel.gd` | 855 | 1117 | +290 | −28 |
+| `factory/command_panel.gd` | 855 | 1115 | +288 | −28 |
 | `factory/display_options.gd` | 203 | 219 | +16 | −0 |
 | `factory/escape_report.gd` | 552 | 554 | +3 | −1 |
 | `factory/factory.gd` | 1375 | 1483 | +417 | −309 |
 | `factory/foot_placement.gd` | 71 | 71 | +1 | −1 |
 | `factory/hook_trial.gd` | 689 | 691 | +5 | −3 |
 | `factory/inventory_bar.gd` | 897 | 918 | +26 | −5 |
-| `factory/magic_hud.gd` | 606 | 625 | +20 | −1 |
+| `factory/magic_hud.gd` | 606 | 675 | +80 | −11 |
 | `factory/pause_menu.gd` | 669 | 741 | +83 | −11 |
 | `factory/portrait_panel.gd` | 1000 | 1117 | +124 | −7 |
 | `factory/run_state.gd` | 1021 | 1024 | +6 | −3 |
 | `factory/save_menu.gd` | 583 | 586 | +4 | −1 |
 | `factory/save_slots.gd` | 682 | 683 | +4 | −3 |
+| `factory/spell_slot.gd` | 214 | 236 | +26 | −4 |
 | `factory/struggle_trial.gd` | 1098 | 1097 | +1 | −2 |
-| `factory/talent_menu.gd` | 737 | 737 | +1 | −1 |
+| `factory/talent_menu.gd` | 737 | 954 | +224 | −7 |
 | `factory/title_screen.gd` | 799 | 837 | +460 | −422 |
 | `factory/worn_grid.gd` | 329 | 419 | +92 | −2 |
 | `mods/k9/distribution.gd` | 141 | 248 | +124 | −17 |
